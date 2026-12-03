@@ -587,6 +587,13 @@
   let pending = [];                              // clicks collected for multi-click tools
   let lcaPreview = null;                         // Line/circle tangent arc's 4-option construction-line preview -- see openLineCircleTangentArcEntry
   let filLinesPreview = null;                    // Fillet intersection (lines)'s 2-option construction-line preview -- see openFilletIntersectionLinesEntry
+  // Live "what will this make" preview for tools that take typed numbers
+  // (Offset, the arcs, Circle, Polygon): { tool, paths: [{ pts, closed,
+  // chosen, label, arrow }] } -- the result the entry box would create right
+  // now drawn solid and highlighted (with an arrow along an arc's direction),
+  // the alternatives (the other offset side, the other arc options) dashed
+  // and labeled, same look as the fillet tools' A/B and 1-4 previews.
+  let livePreview = null;
   let hoverWorld = [0, 0];
   let hoverSnapped = [0, 0];
   let nextEntityId = 1;                          // every finished entity gets a stable id
@@ -1978,6 +1985,8 @@
     // Circle/line tangent's Side A/B reuses it too -- see
     // openCircleLineTangentEntry.
     if ((tool === 'filletintersectlines' || tool === 'fillet' || tool === 'circlinetangent') && filLinesPreview) drawFilLinesPreview();
+    // typed-value tools' live preview (Offset side, arc direction, size)
+    if (livePreview && livePreview.tool === tool && entryBox.classList.contains('show')) drawLivePreview();
 
     // live box-select overlay -- screen-space rect (no world conversion
     // needed, boxStartScreen/boxEndScreen are already canvas px). Solid
@@ -2463,6 +2472,65 @@
     ctx.setLineDash([]);
   }
 
+  // Typed-value tools' live preview (see livePreview's declaration): the
+  // chosen result solid in the selection color, alternatives dashed and
+  // faint, each labeled; `arrow` paths get a start dot and arrowheads along
+  // their own point order -- the direction an arc is drawn.
+  function drawLivePreview() {
+    ctx.font = '12px -apple-system, sans-serif';
+    const paths = livePreview.paths.slice().sort((a, b) => (a.chosen ? 1 : 0) - (b.chosen ? 1 : 0));
+    for (const p of paths) {
+      const pts = p.pts;
+      if (!pts || pts.length < 2) continue;
+      const col = p.chosen ? getCss('--select') : 'rgba(255,204,102,0.6)';
+      ctx.setLineDash(p.chosen ? [] : [5, 4]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = p.chosen ? 2.4 : 1.3;
+      ctx.beginPath();
+      const s0 = w2s(pts[0]); ctx.moveTo(s0[0], s0[1]);
+      for (let j = 1; j < pts.length; j++) { const s = w2s(pts[j]); ctx.lineTo(s[0], s[1]); }
+      if (p.closed) ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (p.arrow) {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(s0[0], s0[1], p.chosen ? 4 : 3, 0, 7); ctx.fill();   // start
+        for (const f of (p.chosen ? [0.35, 0.7, 1.0] : [0.6])) {
+          const k = Math.max(1, Math.min(pts.length - 1, Math.round(f * (pts.length - 1))));
+          const a = w2s(pts[k - 1]), b = w2s(pts[k]);
+          const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          const L = p.chosen ? 11 : 8;
+          ctx.beginPath();
+          ctx.moveTo(b[0], b[1]);
+          ctx.lineTo(b[0] - L * Math.cos(ang - 0.45), b[1] - L * Math.sin(ang - 0.45));
+          ctx.lineTo(b[0] - L * Math.cos(ang + 0.45), b[1] - L * Math.sin(ang + 0.45));
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      if (p.label) {
+        const mid = w2s(pts[Math.floor(pts.length / 2)]);
+        ctx.fillStyle = p.chosen ? getCss('--select') : 'rgba(255,204,102,0.95)';
+        ctx.fillText(p.label, mid[0] + 7, mid[1] - 7);
+      }
+    }
+    ctx.setLineDash([]);
+  }
+  // Runs fn at most once per `ms` of quiet typing (each keystroke restarts
+  // the wait); a result that arrives after a newer request is dropped.
+  function debounced(fn, ms = 180) {
+    let t = null, seq = 0;
+    return (...args) => {
+      clearTimeout(t);
+      const my = ++seq;
+      t = setTimeout(async () => { try { await fn(() => my === seq, ...args); } catch (e) { /* preview only */ } }, ms);
+    };
+  }
+  function circlePts(cp, r, n) {
+    const out = [];
+    for (let k = 0; k < n; k++) { const a = 2 * Math.PI * k / n; out.push([cp[0] + r * Math.cos(a), cp[1] + r * Math.sin(a)]); }
+    return out;
+  }
+
   // ---- API helpers ----
   async function api(path, body) {
     const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2653,7 +2721,7 @@
     tracereference: 'Click a gray reference line (from Sketch on Face) to trace its whole connected outline/loop into a real, selectable shape on the current layer -- ready for Offset/Fillet/Trim/etc, same as anything drawn by hand. Click another reference line to trace more.',
   };
   function setTool(t) {
-    tool = t; pending = []; lcaPreview = null; filLinesPreview = null;
+    tool = t; pending = []; lcaPreview = null; filLinesPreview = null; livePreview = null;
     document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
     hint.innerHTML = TOOL_HINTS[t] || '';
     entryBox.classList.remove('show');
@@ -2876,7 +2944,7 @@
     x = Math.min(x, rect.width - 220); y = Math.min(y, rect.height - 140);
     entryBox.style.left = x + 'px'; entryBox.style.top = y + 'px';
   }
-  function hideEntry() { entryBox.classList.remove('show'); entryUserMoved = false; }
+  function hideEntry() { entryBox.classList.remove('show'); entryUserMoved = false; livePreview = null; }
   // Dragging the grip bar moves the whole entry box -- handled with plain
   // window mousemove/mouseup (rather than entryBox's own listeners) so the
   // drag keeps tracking even if the cursor briefly leaves the small handle
@@ -3192,6 +3260,36 @@
           <div class="row"><label>Type <select id="off-type"><option value="1">1 (default)</option><option value="2">2</option></select></label></div>
           <div class="row" style="color:var(--muted);font-size:11px;max-width:200px;">Only matters for a closed shape -- try Type 2 if Type 1's result looks distorted (e.g. on a pinched/self-touching outline).</div>
           <div class="row"><button id="off-add" class="primary-action">Offset</button><button id="off-cancel">Cancel</button></div>`, screenPos);
+        // the same input the Offset button sends (see its comments below)
+        function offsetInput(target) {
+          const rawPts = target.points;
+          const JOIN_EPS = Math.max(1e-4, 1 / view.scale);
+          const selfClosed = !target.closed && rawPts.length > 3 &&
+            Math.hypot(rawPts[0][0] - rawPts[rawPts.length - 1][0], rawPts[0][1] - rawPts[rawPts.length - 1][1]) <= JOIN_EPS;
+          const effClosed = target.closed || selfClosed;
+          const srcPts = selfClosed ? rawPts.slice(0, -1) : rawPts;
+          return { effClosed, cleanPts: simplifyChainPoints(srcPts, effClosed) };
+        }
+        // Live preview: BOTH sides, the one the typed sign picks solid --
+        // so it's clear which way the offset goes before committing
+        const offTarget = pending[0];
+        const offPreview = debounced(async (current) => {
+          const r = parseNum(document.getElementById('off-r').value);
+          if (!isFinite(r) || r === 0) { livePreview = null; draw(); return; }
+          const otype = parseInt(document.getElementById('off-type').value, 10) || 1;
+          const { effClosed, cleanPts } = offsetInput(offTarget);
+          const a = Math.abs(r);
+          const [pos, neg] = await Promise.all([
+            api('/api/offset_shape', { points: cleanPts, closed: effClosed, r: a, type: otype }).catch(() => null),
+            api('/api/offset_shape', { points: cleanPts, closed: effClosed, r: -a, type: otype }).catch(() => null)]);
+          if (!current() || tool !== 'offset') return;
+          livePreview = { tool: 'offset', paths: [
+            { pts: pos && pos.points, closed: effClosed, chosen: r > 0, label: '+' + a },
+            { pts: neg && neg.points, closed: effClosed, chosen: r < 0, label: '−' + a }] };
+          draw();
+        });
+        document.getElementById('off-r').addEventListener('input', () => offPreview());
+        document.getElementById('off-type').addEventListener('change', () => offPreview());
         document.getElementById('off-add').onclick = async () => {
           const r = parseNum(document.getElementById('off-r').value);
           if (!isFinite(r) || r === 0) { setStatus('Enter a nonzero distance', false); return; }
@@ -4285,6 +4383,12 @@
         pending.push(worldSnapped.slice());
         showEntry(`<div class="row"><label>Radius <input type="text" inputmode="decimal" id="cir-r" step="any" autofocus></label></div>
           <div class="row"><button id="cir-add" class="primary-action">Create</button><button id="cir-cancel">Cancel</button></div>`, screenPos);
+        { const cp0 = pending[0];
+          document.getElementById('cir-r').addEventListener('input', () => {
+            const r = parseNum(document.getElementById('cir-r').value);
+            livePreview = (isFinite(r) && r > 0) ? { tool: 'circle', paths: [{ pts: circlePts(cp0, r, 72), closed: true, chosen: true, label: 'R' + r }] } : null;
+            draw();
+          }); }
         document.getElementById('cir-add').onclick = async () => {
           const r = parseNum(document.getElementById('cir-r').value);
           if (isFinite(r) && r > 0) await addCircle(pending[0], r);
@@ -4313,6 +4417,17 @@
         showEntry(`<div class="row"><label>Sides <input type="text" inputmode="numeric" id="ngon-n" step="1" value="5" autofocus></label></div>
           <div class="row"><label>Radius <input type="text" inputmode="decimal" id="ngon-r" step="any"></label></div>
           <div class="row"><button id="ngon-add" class="primary-action">Create</button><button id="ngon-cancel">Cancel</button></div>`, screenPos);
+        { const cp0 = pending[0];
+          // vertices where ocad.circle() puts them: the first at angle 0
+          const ngonPreview = () => {
+            const n = parseIntNum(document.getElementById('ngon-n').value, 10);
+            const r = parseNum(document.getElementById('ngon-r').value);
+            livePreview = (isFinite(r) && r > 0 && isFinite(n) && n >= 3 && n <= 500)
+              ? { tool: 'polygon', paths: [{ pts: circlePts(cp0, r, n), closed: true, chosen: true, label: n + ' sides' }] } : null;
+            draw();
+          };
+          document.getElementById('ngon-n').addEventListener('input', ngonPreview);
+          document.getElementById('ngon-r').addEventListener('input', ngonPreview); }
         document.getElementById('ngon-add').onclick = async () => {
           const n = parseIntNum(document.getElementById('ngon-n').value, 10);
           const r = parseNum(document.getElementById('ngon-r').value);
@@ -4586,10 +4701,32 @@
       document.getElementById('tca-s0').textContent = internal ? 'Variant A' : 'Side A';
       document.getElementById('tca-s1').textContent = internal ? 'Variant B' : 'Side B';
     }
-    document.getElementById('tca-t0').onclick = () => { internal = false; document.getElementById('tca-t0').classList.add('sel'); document.getElementById('tca-t1').classList.remove('sel'); relabelSides(); };
-    document.getElementById('tca-t1').onclick = () => { internal = true; document.getElementById('tca-t1').classList.add('sel'); document.getElementById('tca-t0').classList.remove('sel'); relabelSides(); };
-    document.getElementById('tca-s0').onclick = () => { side = 0; document.getElementById('tca-s0').classList.add('sel'); document.getElementById('tca-s1').classList.remove('sel'); };
-    document.getElementById('tca-s1').onclick = () => { side = 1; document.getElementById('tca-s1').classList.add('sel'); document.getElementById('tca-s0').classList.remove('sel'); };
+    // Live preview of all four candidates (External side A/B, Internal
+    // variant A/B) at the typed radius -- the selected one solid, so the
+    // choice is made by eye instead of by trial and error
+    const TCA = [[false, 0, 'Ext A'], [false, 1, 'Ext B'], [true, 0, 'Int A'], [true, 1, 'Int B']];
+    const tcaPreview = debounced(async (current) => {
+      const r = parseNum(document.getElementById('tca-r').value);
+      if (!isFinite(r) || r <= 0) { livePreview = null; draw(); return; }
+      const res = await Promise.all(TCA.map(([intl, sd]) => (intl
+        ? api('/api/two_circle_tangent_arc_internal', { c1: (sd === 0 ? c1 : c2).points, c2: (sd === 0 ? c2 : c1).points, r, s: segArc })
+        : api('/api/two_circle_tangent_arc', { c1: c1.points, c2: c2.points, r, side: sd, s: segArc })).catch(() => null)));
+      if (!current() || !entryBox.classList.contains('show')) return;
+      livePreview = { tool, paths: TCA.map(([intl, sd, lab], i) => ({
+        pts: res[i] && res[i].points, closed: false, label: lab, chosen: intl === internal && sd === side })) };
+      draw();
+    });
+    const tcaResel = () => {
+      if (livePreview && livePreview.paths.length === 4) {
+        livePreview.paths.forEach((p, i) => { p.chosen = TCA[i][0] === internal && TCA[i][1] === side; });
+        draw();
+      } else tcaPreview();
+    };
+    document.getElementById('tca-r').addEventListener('input', () => tcaPreview());
+    document.getElementById('tca-t0').onclick = () => { internal = false; document.getElementById('tca-t0').classList.add('sel'); document.getElementById('tca-t1').classList.remove('sel'); relabelSides(); tcaResel(); };
+    document.getElementById('tca-t1').onclick = () => { internal = true; document.getElementById('tca-t1').classList.add('sel'); document.getElementById('tca-t0').classList.remove('sel'); relabelSides(); tcaResel(); };
+    document.getElementById('tca-s0').onclick = () => { side = 0; document.getElementById('tca-s0').classList.add('sel'); document.getElementById('tca-s1').classList.remove('sel'); tcaResel(); };
+    document.getElementById('tca-s1').onclick = () => { side = 1; document.getElementById('tca-s1').classList.add('sel'); document.getElementById('tca-s0').classList.remove('sel'); tcaResel(); };
     document.getElementById('tca-add').onclick = async () => {
       const r = parseNum(document.getElementById('tca-r').value);
       if (!isFinite(r) || r <= 0) { setStatus('Enter a positive radius', false); return; }
@@ -4942,14 +5079,37 @@
       <div class="row"><button id="arc-add" class="primary-action">Add arc</button><button id="arc-cancel">Cancel</button></div>`, screenPos);
     let cwVal = 1;
     let longVal = false;
-    document.getElementById('arc-cw1').onclick = () => { cwVal = 1; document.getElementById('arc-cw1').classList.add('sel'); document.getElementById('arc-cw2').classList.remove('sel'); };
-    document.getElementById('arc-cw2').onclick = () => { cwVal = -1; document.getElementById('arc-cw2').classList.add('sel'); document.getElementById('arc-cw1').classList.remove('sel'); };
+    // Live preview of all four arcs this radius allows (clockwise / counter-
+    // clockwise, short / long way round) -- the selected one solid, with a
+    // start dot and arrows showing which way it runs from the first point
+    const arc2pPreview = debounced(async (current) => {
+      const r = parseNum(document.getElementById('arc-r').value);
+      if (!isFinite(r) || r === 0) { livePreview = null; draw(); return; }
+      const combos = [[1, false, 'CW'], [-1, false, 'CCW'], [1, true, 'CW long'], [-1, true, 'CCW long']];
+      const res = await Promise.all(combos.map(([cw, lg]) =>
+        api('/api/arc2p', { p1, p2, r, cw, s: segArc, long: lg }).catch(() => null)));
+      if (!current() || !entryBox.classList.contains('show')) return;
+      livePreview = { tool, paths: combos.map(([cw, lg, lab], i) => ({
+        pts: res[i] && res[i].points, closed: false, arrow: true, label: lab,
+        chosen: cw === cwVal && lg === longVal })) };
+      draw();
+    });
+    const resel = () => {
+      if (livePreview && livePreview.paths.length === 4) {
+        const combos = [[1, false], [-1, false], [1, true], [-1, true]];
+        livePreview.paths.forEach((p, i) => { p.chosen = combos[i][0] === cwVal && combos[i][1] === longVal; });
+        draw();
+      } else arc2pPreview();
+    };
+    document.getElementById('arc-r').addEventListener('input', () => arc2pPreview());
+    document.getElementById('arc-cw1').onclick = () => { cwVal = 1; document.getElementById('arc-cw1').classList.add('sel'); document.getElementById('arc-cw2').classList.remove('sel'); resel(); };
+    document.getElementById('arc-cw2').onclick = () => { cwVal = -1; document.getElementById('arc-cw2').classList.add('sel'); document.getElementById('arc-cw1').classList.remove('sel'); resel(); };
     // A radius big enough to span p1-p2 always has TWO valid arcs joining
     // them for a given direction -- the short way around and the long way
     // around (ocad exposes these as two separate functions, arc_2p and
     // arc_long_2p, rather than a single one with a flag).
-    document.getElementById('arc-short').onclick = () => { longVal = false; document.getElementById('arc-short').classList.add('sel'); document.getElementById('arc-long').classList.remove('sel'); };
-    document.getElementById('arc-long').onclick = () => { longVal = true; document.getElementById('arc-long').classList.add('sel'); document.getElementById('arc-short').classList.remove('sel'); };
+    document.getElementById('arc-short').onclick = () => { longVal = false; document.getElementById('arc-short').classList.add('sel'); document.getElementById('arc-long').classList.remove('sel'); resel(); };
+    document.getElementById('arc-long').onclick = () => { longVal = true; document.getElementById('arc-long').classList.add('sel'); document.getElementById('arc-short').classList.remove('sel'); resel(); };
     document.getElementById('arc-add').onclick = async () => {
       const r = parseNum(document.getElementById('arc-r').value);
       if (!isFinite(r) || r === 0) { setStatus('Enter a nonzero radius', false); return; }
@@ -4972,6 +5132,27 @@
       <div class="row"><label>Start angle&deg; <input type="text" inputmode="decimal" id="arccp-a0" step="any" value="0"></label></div>
       <div class="row"><label>End angle&deg; <input type="text" inputmode="decimal" id="arccp-a1" step="any" value="180"></label></div>
       <div class="row"><button id="arccp-add" class="primary-action">Create arc</button><button id="arccp-cancel">Cancel</button></div>`, screenPos);
+    // Live preview: the arc these numbers make, swept from the start angle
+    // to the end angle the same way ocad.arc() samples it (end < start runs
+    // the other way round) -- start dot plus arrows show the direction, and
+    // the rest of the circle is shown faint for reference
+    function arccpPreview() {
+      const r = parseNum(document.getElementById('arccp-r').value);
+      const a0 = parseNum(document.getElementById('arccp-a0').value);
+      const a1 = parseNum(document.getElementById('arccp-a1').value);
+      if (!isFinite(r) || r <= 0 || !isFinite(a0) || !isFinite(a1)) { livePreview = null; draw(); return; }
+      const n = 48, pts = [];
+      for (let k = 0; k <= n; k++) {
+        const a = (a0 + (a1 - a0) * k / n) * Math.PI / 180;
+        pts.push([cp[0] + r * Math.cos(a), cp[1] + r * Math.sin(a)]);
+      }
+      livePreview = { tool: 'arccp', paths: [
+        { pts: circlePts(cp, r, 72), closed: true, chosen: false },
+        { pts, closed: false, chosen: true, arrow: true, label: (a1 >= a0 ? 'CCW ' : 'CW ') + Math.abs(a1 - a0) + '°' }] };
+      draw();
+    }
+    for (const id of ['arccp-r', 'arccp-a0', 'arccp-a1']) document.getElementById(id).addEventListener('input', arccpPreview);
+    arccpPreview();
     document.getElementById('arccp-add').onclick = async () => {
       const r = parseNum(document.getElementById('arccp-r').value);
       const a0 = parseNum(document.getElementById('arccp-a0').value);
