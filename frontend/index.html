@@ -337,6 +337,23 @@
     position: absolute; bottom: 40px; left: 12px; width: 84px; height: 84px;
     pointer-events: none;
   }
+  /* Operation colours legend (see the op-colours toggle) */
+  #op-legend {
+    position: absolute; bottom: 10px; right: 12px; display: none;
+    background: var(--float-bg); color: var(--text); border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.25); font-size: 12px;
+    padding: 6px 10px; z-index: 5; user-select: none;
+  }
+  #op-legend .opl-row { display: flex; align-items: center; gap: 7px; line-height: 19px;
+    cursor: pointer; border-radius: 4px; padding: 0 4px; margin: 0 -4px; }
+  #op-legend .opl-row:hover { background: rgba(127,127,127,0.18); }
+  #op-legend .opl-off { opacity: 0.45; text-decoration: line-through; }
+  #op-legend .opl-off .opl-sw { background: transparent !important; }
+  #op-legend .opl-title + .opl-title, #op-legend .opl-row + .opl-title { margin-top: 6px; }
+  #op-legend input.opl-color { width: 18px; height: 16px; padding: 0; border: none; background: none; cursor: pointer; margin-left: auto; }
+  #op-legend .opl-sw { width: 12px; height: 12px; border-radius: 3px; flex: none;
+    border: 1px solid rgba(0,0,0,0.35); }
+  #op-legend .opl-title { font-weight: 600; margin-bottom: 2px; }
   #viewer-hint {
     position: absolute; bottom: 10px; left: 12px; color: #7a7d85; font-size: 11px;
     background: rgba(255,255,255,0.75); padding: 4px 8px; border-radius: 6px; pointer-events: none;
@@ -1090,6 +1107,10 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <input id="axes-toggle" type="checkbox" checked><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13V3M9 6l3-3 3 3"/><path d="M12 13L4.5 18.5M4.5 14.5v4h4"/><path d="M12 13l7.5 5.5M15.5 18.5h4v-4"/></svg></label>
       <label class="chk ico" title="Outline the model's edges">
       <input id="edges-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM4 12h16M12 4v16M4 4l16 16"/></svg></label>
+      <label class="chk ico" title="Operation colours: show the faces each operation made (fillet, chamfer, cut...) in its own colour">
+      <input id="opcolor-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2s-1-1.6-1-2.6 1-1.9 2.2-1.9H18a3 3 0 0 0 3-3C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10" cy="7" r="1.3"/><circle cx="15" cy="7" r="1.3"/></svg></label>
+      <label class="chk ico" title="Machined faces: show the faces you marked as machined (probe tool, Faces mode, Mark machined) in the machined colour">
+      <input id="machined-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-3 3-6-6z"/><path d="M11 7l-7 7v6h6l7-7"/><path d="M8 16l2 2"/></svg></label>
       <label class="chk ico" title="Wrap long lines in the editor instead of scrolling sideways">
       <input id="wrap-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13a3.5 3.5 0 0 1 0 7h-4"/><path d="M14 16l-2 3 2 3M3 18h5"/></svg></label>
     </div>
@@ -1148,6 +1169,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <div id="viewbar"><span class="vb-grip" title="Drag to move this toolbar"><svg viewBox="0 0 8 16" width="8" height="16"><g fill="currentColor"><circle cx="2" cy="3" r="1"/><circle cx="6" cy="3" r="1"/><circle cx="2" cy="8" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="2" cy="13" r="1"/><circle cx="6" cy="13" r="1"/></g></svg></span><button id="btn-fit-view" title="Re-center and zoom to fit the model in the viewport -- use this if you've scrolled/panned it out of view"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><span class="vb-sep"></span><button data-view="diagonal" title="Isometric view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="3,8 12,3 21,8 12,13" fill="currentColor" opacity=".55" stroke="none"/><polygon points="3,8 12,13 12,22 3,17" fill="currentColor" opacity=".25" stroke="none"/><polygon points="12,13 21,8 21,17 12,22" fill="currentColor" opacity=".4" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none"/></svg></button><button data-view="front" title="Front view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="3,8 12,13 12,22 3,17" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none"/></svg></button><button data-view="top" title="Top view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="3,8 12,3 21,8 12,13" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none"/></svg></button><button data-view="right" title="Right view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="12,13 21,8 21,17 12,22" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none"/></svg></button><button data-view="back" title="Rear view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="12,3 21,8 21,17 12,13" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none" stroke-dasharray="1.8 1.8" opacity=".7"/></svg></button><button data-view="bottom" title="Bottom view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="3,17 12,22 21,17 12,13" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none" stroke-dasharray="1.8 1.8" opacity=".7"/></svg></button><button data-view="left" title="Left view"><svg class="ic cube" viewBox="0 0 24 25" aria-hidden="true"><polygon points="12,3 3,8 3,17 12,13" fill="currentColor" opacity=".85" stroke="none"/><path d="M12 3l9 5v9l-9 5-9-5V8z" fill="none"/><path d="M3 8l9 5 9-5M12 13v9" fill="none" stroke-dasharray="1.8 1.8" opacity=".7"/></svg></button></div>
       <div id="view-cube"><div id="view-cube-inner"></div><div class="vc-grip" title="Drag to move the view cube"></div></div>
       <div id="render-spinner">&#9203; rendering&hellip;</div>
+      <div id="op-legend"></div>
       <div id="viewer-hint">drag to orbit &middot; scroll to zoom &middot; right-drag to pan</div>
       <canvas id="axis-gizmo" width="84" height="84" title="Orientation indicator, same as OpenSCAD's small x/y/z corner indicator"></canvas>
       <div id="measure-panel">
@@ -1233,6 +1255,10 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
             <input id="probe-fillet-radius" class="probe-field" type="text" placeholder="e.g. 2" title="Fillet radius to apply to the currently captured list -- see the Max fillet radius readout above for what's actually achievable" autocapitalize="off" autocorrect="off" spellcheck="false">
             <button id="probe-fillet-apply" class="probe-field-btn primary" title="Writes VAR = fillet(VAR, LIST, RADIUS) into the script (right after the captured list itself) and Renders immediately -- re-clicking with a different radius updates that same line rather than adding another">Apply fillet</button>
           </div>
+          <div class="probe-field-row">
+            <button id="probe-machined-apply" class="probe-field-btn" style="flex:1" title="Faces mode: writes the captured face list plus machined(VAR, LIST) into the script and Renders. Those faces then show in the machined colour while the Machined toggle (top bar) is on. Display only -- the shape is not changed. Delete or comment out the machined(...) line to unmark them.">Mark faces as machined</button>
+          </div>
+          <div id="probe-machined-status" class="probe-hint"></div>
           <details id="vfillet-box" class="probe-hint" style="margin-top:6px">
             <summary title="Rounds the picked edges with the largest radius that fits on each part of the chain, instead of failing on the tightest edge -- writes fillet_variable(...) for you">Variable fillet (auto radius)</summary>
             <div class="probe-hint">Pick the edges above (Edges mode, one shape), type the radius you <b>want</b>, and press Apply. Where that radius does not fit, the tool finds the largest one that does, and fillets everything in one go. The console prints the radius used for each stretch.</div>
@@ -4031,6 +4057,7 @@ function showMeshes(meshes) {
       polygonOffsetUnits: 1,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    attachOpColors(mesh, m);
     // Python-mode only: sol1[i][j]-style labels for this mesh's
     // vertices, parallel to `verts` (one entry per vertex, or the whole
     // thing absent/null when the backend couldn't establish a 1:1
@@ -4076,6 +4103,7 @@ function showMeshes(meshes) {
     meshGroup.add(edgeLines);
   }
   updateSceneRadius();
+  applyOpColors();
   if (!hasFittedCameraOnce) {
     fitCameraToScene();
     hasFittedCameraOnce = true;
@@ -4086,6 +4114,197 @@ edgesToggle.addEventListener('change', (e) => {
   for (const child of meshGroup.children) {
     if (child.userData && child.userData.isEdgeOverlay) child.visible = e.target.checked;
   }
+});
+
+// ---------------------------------------------------------------------
+// Operation colours: like other CAD programs, show the faces each
+// modelling operation made (fillet, chamfer, cut, ...) in that
+// operation's colour; faces of the base body keep the shape's colour.
+// The backend (python_eval.py's _face_op_runs) sends, per shape,
+// op_names and [first triangle, triangle count, op index] runs. Display
+// only: off by default, remembered between sessions.
+// ---------------------------------------------------------------------
+const OP_COLORS = {
+  fillet:          ['#3b82f6', 'Fillet'],
+  fillet_variable: ['#06b6d4', 'Variable fillet'],
+  round_creases:   ['#8b5cf6', 'Round creases'],
+  organic_fillet:  ['#6366f1', 'Organic fillet'],
+  chamfer:         ['#22c55e', 'Chamfer'],
+  difference:      ['#ef4444', 'Cut (difference)'],
+  intersection:    ['#f97316', 'Intersection'],
+  split:           ['#ec4899', 'Split'],
+  union:           ['#14b8a6', 'Union'],
+  union_fuzzy:     ['#14b8a6', 'Union'],
+  union_multi:     ['#14b8a6', 'Union'],
+  thicken_shell:   ['#a3734a', 'Thicken shell'],
+};
+const OP_COLOR_OTHER = ['#9ca3af', null];
+const opColorToggle = document.getElementById('opcolor-toggle');
+const opLegend = document.getElementById('op-legend');
+try { opColorToggle.checked = localStorage.getItem('sp-opcolors') === '1'; } catch (e) {}
+
+// Operations switched off in the legend (by legend label, so the union
+// variants go together); remembered like sp-opcolors itself.
+let opColorsOff = new Set();
+try { opColorsOff = new Set(JSON.parse(localStorage.getItem('sp-opcolors-off') || '[]')); } catch (e) {}
+
+function opInfo(name) {
+  const e = OP_COLORS[name];
+  return e ? { hex: e[0], label: e[1] } : { hex: OP_COLOR_OTHER[0], label: name };
+}
+
+// Machined faces (the second toggle): faces the user marked with
+// machined() -- one colour, changeable from the legend, remembered.
+const machinedToggle = document.getElementById('machined-toggle');
+const MACHINED_LABEL = 'Machined';
+let machinedColor = '#c0c7d1';
+try {
+  machinedToggle.checked = localStorage.getItem('sp-machined') === '1';
+  machinedColor = localStorage.getItem('sp-machined-color') || machinedColor;
+} catch (e) {}
+
+function attachOpColors(mesh, m) {
+  const hasOps = Array.isArray(m.op_runs) && m.op_runs.length && Array.isArray(m.op_names);
+  const hasMach = Array.isArray(m.machined_runs) && m.machined_runs.length;
+  if (!hasOps && !hasMach) return;
+  mesh.userData.opBaseColor = mesh.material.color.clone();
+  mesh.userData.opNames = hasOps ? m.op_names.slice() : [];
+  mesh.userData.opRuns = hasOps ? m.op_runs : [];
+  mesh.userData.machinedRuns = hasMach ? m.machined_runs : [];
+  mesh.userData.opColorKey = null;      // what the colours were last built for
+}
+
+// (Re)builds one mesh's per-vertex colours: base colour everywhere, each
+// operation's triangles in its colour (if operation colours are on and
+// that operation isn't switched off), then machined faces on top (if
+// the Machined toggle is on). Recolours only -- the script is not re-run.
+function buildOpColorAttr(mesh, opOn, machOn) {
+  const key = [opOn, machOn, machinedColor, ...[...opColorsOff].sort()].join('|');
+  if (mesh.userData.opColorKey === key) return;
+  const geo = mesh.geometry, index = geo.getIndex();
+  const n = geo.getAttribute('position').count;
+  const base = mesh.userData.opBaseColor;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { col[3 * i] = base.r; col[3 * i + 1] = base.g; col[3 * i + 2] = base.b; }
+  const c = new THREE.Color();
+  const nTri = index.count / 3;
+  const paint = (start, count) => {
+    for (let t = start; t < Math.min(start + count, nTri); t++) {
+      for (let k = 0; k < 3; k++) {
+        const v = index.getX(3 * t + k);
+        col[3 * v] = c.r; col[3 * v + 1] = c.g; col[3 * v + 2] = c.b;
+      }
+    }
+  };
+  if (opOn) {
+    for (const [start, count, oi] of mesh.userData.opRuns) {
+      const info = opInfo(mesh.userData.opNames[oi]);
+      if (opColorsOff.has(info.label)) continue;
+      c.set(info.hex);
+      paint(start, count);
+    }
+  }
+  if (machOn) {
+    c.set(machinedColor);
+    for (const [start, count] of mesh.userData.machinedRuns) paint(start, count);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  mesh.userData.opColorKey = key;
+}
+
+function legendRow(label, hex, off, onClick) {
+  const row = document.createElement('div');
+  row.className = 'opl-row' + (off ? ' opl-off' : '');
+  row.title = (off ? 'Show' : 'Hide') + ' the ' + label + ' colour';
+  const sw = document.createElement('span');
+  sw.className = 'opl-sw';
+  sw.style.background = hex;
+  const tx = document.createElement('span');
+  tx.textContent = label;
+  row.append(sw, tx);
+  row.addEventListener('click', onClick);
+  return row;
+}
+
+function toggleLegendLabel(label) {
+  if (opColorsOff.has(label)) opColorsOff.delete(label); else opColorsOff.add(label);
+  try { localStorage.setItem('sp-opcolors-off', JSON.stringify([...opColorsOff])); } catch (e) {}
+  applyOpColors();
+}
+
+function applyOpColors() {
+  const opOn = opColorToggle.checked;
+  const machShown = machinedToggle.checked;
+  const machOn = machShown && !opColorsOff.has(MACHINED_LABEL);
+  const used = new Map();
+  let anyMachined = false;
+  for (const child of meshGroup.children) {
+    const base = child.userData && child.userData.opBaseColor;
+    if (!base || !child.material) continue;
+    const hasOps = child.userData.opRuns.length > 0;
+    const hasMach = child.userData.machinedRuns.length > 0;
+    const colored = (opOn && hasOps) || (machOn && hasMach);
+    if (colored) buildOpColorAttr(child, opOn, machOn);
+    child.material.vertexColors = colored;
+    child.material.color.copy(colored ? new THREE.Color(1, 1, 1) : base);
+    child.material.needsUpdate = true;
+    for (const name of child.userData.opNames) {
+      const info = opInfo(name);
+      used.set(info.label, info.hex);
+    }
+    if (hasMach) anyMachined = true;
+  }
+  const showOps = opOn && used.size > 0;
+  const showMach = machShown && anyMachined;
+  if (!showOps && !showMach) { opLegend.style.display = 'none'; return; }
+  opLegend.innerHTML = '';
+  const title = (t) => { const d = document.createElement('div'); d.className = 'opl-title'; d.textContent = t; opLegend.appendChild(d); };
+  if (showOps) {
+    title('Operations');
+    for (const [label, hex] of used) {
+      opLegend.appendChild(legendRow(label, hex, opColorsOff.has(label), () => toggleLegendLabel(label)));
+    }
+  }
+  if (showMach) {
+    title('Machined faces');
+    const row = legendRow(MACHINED_LABEL, machinedColor, opColorsOff.has(MACHINED_LABEL), () => toggleLegendLabel(MACHINED_LABEL));
+    const pick = document.createElement('input');
+    pick.type = 'color';
+    pick.className = 'opl-color';
+    pick.value = machinedColor;
+    pick.title = 'Change the machined colour';
+    pick.addEventListener('click', (e) => e.stopPropagation());
+    pick.addEventListener('input', () => {
+      machinedColor = pick.value;
+      try { localStorage.setItem('sp-machined-color', machinedColor); } catch (e) {}
+      row.querySelector('.opl-sw').style.background = machinedColor;
+      applyOpColorsMeshesOnly();
+    });
+    row.appendChild(pick);
+    opLegend.appendChild(row);
+  }
+  opLegend.style.display = 'block';
+}
+
+// recolour without rebuilding the legend (keeps the colour picker open)
+function applyOpColorsMeshesOnly() {
+  const opOn = opColorToggle.checked;
+  const machOn = machinedToggle.checked && !opColorsOff.has(MACHINED_LABEL);
+  for (const child of meshGroup.children) {
+    if (child.userData && child.userData.opBaseColor && child.material.vertexColors) {
+      buildOpColorAttr(child, opOn, machOn);
+    }
+  }
+}
+
+machinedToggle.addEventListener('change', () => {
+  try { localStorage.setItem('sp-machined', machinedToggle.checked ? '1' : '0'); } catch (e) {}
+  applyOpColors();
+});
+
+opColorToggle.addEventListener('change', () => {
+  try { localStorage.setItem('sp-opcolors', opColorToggle.checked ? '1' : '0'); } catch (e) {}
+  applyOpColors();
 });
 
 // ---------------------------------------------------------------------
@@ -5261,6 +5480,31 @@ probeFilletApplyBtn.addEventListener('click', () => {
   cm.focus();
   probeListStatus.textContent = '';
   logLine(`Inserted \`${varName} = fillet(${varName}, ${name}, ${radius})\` -- rendering…`, 'info');
+  renderScene();
+});
+
+// Mark faces as machined: writes the captured face list and
+// machined(VAR, LIST) (display-only tag, see python_eval.py) and Renders,
+// switching the Machined toggle on so the result is visible at once.
+function machinedLineMarker(name) { return `# <- probe machined: ${name}`; }
+document.getElementById('probe-machined-apply').addEventListener('click', () => {
+  const st = document.getElementById('probe-machined-status');
+  if (probeKind !== 'faces') { st.textContent = 'Switch to Faces mode first, then click the faces that are machined.'; return; }
+  const list = currentList();
+  if (!list.length) { st.textContent = 'Click at least one face in the 3D view first.'; return; }
+  const vars = listVars(list);
+  if (vars.length !== 1) { st.textContent = 'Pick faces from ONE shape (this list spans ' + vars.length + ').'; return; }
+  const info = insertListLine();
+  if (!info) return;
+  const { name, varName } = info;
+  insertOrReplaceMarkedLine(machinedLineMarker(name), `machined(${varName}, ${name})  ${machinedLineMarker(name)}`);
+  if (!machinedToggle.checked) {
+    machinedToggle.checked = true;
+    try { localStorage.setItem('sp-machined', '1'); } catch (e) {}
+  }
+  st.textContent = '';
+  cm.focus();
+  logLine(`Inserted \`machined(${varName}, ${name})\` -- rendering…`, 'info');
   renderScene();
 });
 
