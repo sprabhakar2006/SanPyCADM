@@ -41,6 +41,8 @@ e2 = [s23.edges()[i] for i in [132, 131, 136, 135]]  # <- probe list tool: e2
 s23 = chamfer(s23, e2, 2)  # <- probe fillet tool: e2
 e3 = [s23.edges()[i] for i in [80, 83, 75, 71, 69, 65]]  # <- probe list tool: e3
 s23 = fillet(s23, e3, 5)  # <- probe fillet tool: e3
+e4 = [s23.edges()[i] for i in [97, 100, 99, 92, 91, 103, 93, 104, 105]]  # <- probe list tool: e4
+s23 = fillet_variable(s23, e4, 4)  # <- probe variable fillet: e4
 show(s23)
 
 
