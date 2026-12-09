@@ -1111,6 +1111,8 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <input id="opcolor-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2s-1-1.6-1-2.6 1-1.9 2.2-1.9H18a3 3 0 0 0 3-3C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10" cy="7" r="1.3"/><circle cx="15" cy="7" r="1.3"/></svg></label>
       <label class="chk ico" title="Machined faces: show the faces you marked as machined (probe tool, Faces mode, Mark machined) in the machined colour">
       <input id="machined-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-3 3-6-6z"/><path d="M11 7l-7 7v6h6l7-7"/><path d="M8 16l2 2"/></svg></label>
+      <label class="chk ico" title="Parting lines: show the lines from parting_line() (show(pl)) as thick lines in the parting-line colour">
+      <input id="parting-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v4H4zM4 14h16v4H4z"/><path d="M2 13h20" stroke-dasharray="2 2"/></svg></label>
       <label class="chk ico" title="Wrap long lines in the editor instead of scrolling sideways">
       <input id="wrap-toggle" type="checkbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13a3.5 3.5 0 0 1 0 7h-4"/><path d="M14 16l-2 3 2 3M3 18h5"/></svg></label>
     </div>
@@ -1259,6 +1261,12 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
             <button id="probe-machined-apply" class="probe-field-btn" style="flex:1" title="Faces mode: writes the captured face list plus machined(VAR, LIST) into the script and Renders. Those faces then show in the machined colour while the Machined toggle (top bar) is on. Display only -- the shape is not changed. Delete or comment out the machined(...) line to unmark them.">Mark faces as machined</button>
           </div>
           <div id="probe-machined-status" class="probe-hint"></div>
+          <div class="probe-field-row">
+            <span class="probe-field-label" style="width:auto">Pull</span>
+            <input id="probe-parting-dir" class="probe-field" type="text" value="1, 0, 0" title="Mould pull direction x, y, z (e.g. 1, 0, 0)" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <button id="probe-parting-apply" class="probe-field-btn" title="Edges mode: the picked edges become the parting line (gaps between them are closed on the surface). Faces mode: pick the faces of ONE mould half; the line is their boundary. Writes pl = parting_line(VAR, [x, y, z], edges=LIST) (or faces=LIST) plus show(pl) and Renders. The console warns where the line would leave an undercut.">Parting line from picked</button>
+          </div>
+          <div id="probe-parting-status" class="probe-hint"></div>
           <details id="vfillet-box" class="probe-hint" style="margin-top:6px">
             <summary title="Rounds the picked edges with the largest radius that fits on each part of the chain, instead of failing on the tightest edge -- writes fillet_variable(...) for you">Variable fillet (auto radius)</summary>
             <div class="probe-hint">Pick the edges above (Edges mode, one shape), type the radius you <b>want</b>, and press Apply. Where that radius does not fit, the tool finds the largest one that does, and fillets everything in one go. The console prints the radius used for each stretch.</div>
@@ -4002,7 +4010,7 @@ function buildFeatureEdgeGeometry(polylines) {
   return geo;
 }
 
-function showMeshes(meshes) {
+function showMeshes(meshes, partingLines) {
   clearScene();
   clearMeasureMarkers();
   updateMeasurePanel();
@@ -4103,6 +4111,7 @@ function showMeshes(meshes) {
     meshGroup.add(edgeLines);
   }
   updateSceneRadius();
+  addPartingLines(partingLines);
   applyOpColors();
   if (!hasFittedCameraOnce) {
     fitCameraToScene();
@@ -4163,6 +4172,53 @@ try {
   machinedColor = localStorage.getItem('sp-machined-color') || machinedColor;
 } catch (e) {}
 
+// Parting lines (the third toggle): loops from parting_line() that the
+// script passed to show(), drawn as tubes in one colour, changeable from
+// the legend, remembered. On by default -- they only appear when the
+// script shows them, so showing them is what the script asked for.
+const partingToggle = document.getElementById('parting-toggle');
+const PARTING_LABEL = 'Parting line';
+let partingColor = '#ff3b30';
+try {
+  partingToggle.checked = localStorage.getItem('sp-parting') !== '0';
+  partingColor = localStorage.getItem('sp-parting-color') || partingColor;
+} catch (e) {}
+
+function addPartingLines(lines) {
+  if (!Array.isArray(lines) || !lines.length) return;
+  const r = Math.max(sceneRadius * 0.006, 1e-4);
+  for (const pl of lines) {
+    const pts = (pl.points || []).map(p => new THREE.Vector3(p[0], p[1], p[2]));
+    if (pts.length < 2) continue;
+    const path = new THREE.CurvePath();
+    const n = pts.length;
+    const segs = pl.closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      if (a.distanceToSquared(b) > 0) path.add(new THREE.LineCurve3(a, b));
+    }
+    if (!path.curves.length) continue;
+    const geo = new THREE.TubeGeometry(path, Math.min(Math.max(path.curves.length * 2, 64), 4000), r, 8, false);
+    const mat = new THREE.MeshStandardMaterial({ color: partingColor, roughness: 0.5, metalness: 0.0 });
+    const tube = new THREE.Mesh(geo, mat);
+    tube.userData.isPartingLine = true;
+    tube.raycast = () => {};          // never picked by measure/probe tools
+    meshGroup.add(tube);
+  }
+}
+
+function applyPartingLines() {
+  const show = partingToggle.checked && !opColorsOff.has(PARTING_LABEL);
+  let any = false;
+  for (const child of meshGroup.children) {
+    if (!child.userData || !child.userData.isPartingLine) continue;
+    any = true;
+    child.visible = show;
+    child.material.color.set(partingColor);
+  }
+  return any;
+}
+
 function attachOpColors(mesh, m) {
   const hasOps = Array.isArray(m.op_runs) && m.op_runs.length && Array.isArray(m.op_names);
   const hasMach = Array.isArray(m.machined_runs) && m.machined_runs.length;
@@ -4212,10 +4268,10 @@ function buildOpColorAttr(mesh, opOn, machOn) {
   mesh.userData.opColorKey = key;
 }
 
-function legendRow(label, hex, off, onClick) {
+function legendRow(label, hex, off, onClick, what) {
   const row = document.createElement('div');
   row.className = 'opl-row' + (off ? ' opl-off' : '');
-  row.title = (off ? 'Show' : 'Hide') + ' the ' + label + ' colour';
+  row.title = (off ? 'Show' : 'Hide') + ' the ' + (what || label + ' colour');
   const sw = document.createElement('span');
   sw.className = 'opl-sw';
   sw.style.background = hex;
@@ -4256,7 +4312,8 @@ function applyOpColors() {
   }
   const showOps = opOn && used.size > 0;
   const showMach = machShown && anyMachined;
-  if (!showOps && !showMach) { opLegend.style.display = 'none'; return; }
+  const showParting = applyPartingLines() && partingToggle.checked;
+  if (!showOps && !showMach && !showParting) { opLegend.style.display = 'none'; return; }
   opLegend.innerHTML = '';
   const title = (t) => { const d = document.createElement('div'); d.className = 'opl-title'; d.textContent = t; opLegend.appendChild(d); };
   if (showOps) {
@@ -4283,6 +4340,24 @@ function applyOpColors() {
     row.appendChild(pick);
     opLegend.appendChild(row);
   }
+  if (showParting) {
+    title('Parting line');
+    const row = legendRow(PARTING_LABEL, partingColor, opColorsOff.has(PARTING_LABEL), () => toggleLegendLabel(PARTING_LABEL), 'parting lines');
+    const pick = document.createElement('input');
+    pick.type = 'color';
+    pick.className = 'opl-color';
+    pick.value = partingColor;
+    pick.title = 'Change the parting-line colour';
+    pick.addEventListener('click', (e) => e.stopPropagation());
+    pick.addEventListener('input', () => {
+      partingColor = pick.value;
+      try { localStorage.setItem('sp-parting-color', partingColor); } catch (e) {}
+      row.querySelector('.opl-sw').style.background = partingColor;
+      applyPartingLines();
+    });
+    row.appendChild(pick);
+    opLegend.appendChild(row);
+  }
   opLegend.style.display = 'block';
 }
 
@@ -4296,6 +4371,11 @@ function applyOpColorsMeshesOnly() {
     }
   }
 }
+
+partingToggle.addEventListener('change', () => {
+  try { localStorage.setItem('sp-parting', partingToggle.checked ? '1' : '0'); } catch (e) {}
+  applyOpColors();
+});
 
 machinedToggle.addEventListener('change', () => {
   try { localStorage.setItem('sp-machined', machinedToggle.checked ? '1' : '0'); } catch (e) {}
@@ -5505,6 +5585,37 @@ document.getElementById('probe-machined-apply').addEventListener('click', () => 
   st.textContent = '';
   cm.focus();
   logLine(`Inserted \`machined(${varName}, ${name})\` -- rendering…`, 'info');
+  renderScene();
+});
+
+// Parting line from the picked edges (Edges mode) or from the faces of one
+// mould half (Faces mode): writes pl = parting_line(VAR, [d], edges=/faces=LIST)
+// and show(pl), then Renders (see parting_line() in brep.py).
+function partingLineMarker(name) { return `# <- probe parting line: ${name}`; }
+function partingShowMarker(name) { return `# <- probe parting line show: ${name}`; }
+document.getElementById('probe-parting-apply').addEventListener('click', () => {
+  const st = document.getElementById('probe-parting-status');
+  const list = currentList();
+  if (!list.length) { st.textContent = 'Pick edges (or the faces of one mould half) in the 3D view first.'; return; }
+  const vars = listVars(list);
+  if (vars.length !== 1) { st.textContent = 'Pick from ONE shape (this list spans ' + vars.length + ').'; return; }
+  const comps = String(document.getElementById('probe-parting-dir').value).split(/[\s,]+/).filter(Boolean).map(Number);
+  if (comps.length !== 3 || comps.some((x) => !Number.isFinite(x)) || comps.every((x) => x === 0)) {
+    st.textContent = 'Type the pull direction as three numbers, e.g. 1, 0, 0.'; return;
+  }
+  const info = insertListLine();
+  if (!info) return;
+  const { name, varName } = info;
+  const kw = probeKind === 'faces' ? 'faces' : 'edges';
+  const plName = `pl_${name}`;
+  insertOrReplaceMarkedLine(partingLineMarker(name),
+    `${plName} = parting_line(${varName}, [${comps.join(', ')}], ${kw}=${name})  ${partingLineMarker(name)}`);
+  insertOrReplaceMarkedLine(partingShowMarker(name), `show(${plName})  ${partingShowMarker(name)}`);
+  const pt = document.getElementById('parting-toggle');
+  if (pt && !pt.checked) { pt.checked = true; try { localStorage.setItem('sp-parting', '1'); } catch (e) {} }
+  st.textContent = 'Applied -- the console lists gaps it closed and any undercut.';
+  cm.focus();
+  logLine(`Inserted \`${plName} = parting_line(${varName}, [${comps.join(', ')}], ${kw}=${name})\` -- rendering…`, 'info');
   renderScene();
 });
 
@@ -8738,7 +8849,7 @@ async function renderScene(opts) {
     } else {
       setStatus('ok', `${data.meshes.length} object(s)`);
       setDebugMeshMarks(data.debug_mesh_markers);
-      showMeshes(data.meshes);
+      showMeshes(data.meshes, data.parting_lines);
       // A fresh render means the Drawing tab's own cached sheet (if any)
       // is now for STALE geometry -- see openDrawingTab()'s own
       // drawingLoaded check further down for why this is the one place
