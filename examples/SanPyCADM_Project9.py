@@ -32,15 +32,8 @@ s13=difference(s11,s12)
 s14=swp(translate([0,0,.5],linear_extrude(sec7_3d,-21)))
 s15=difference(s13,s14)
 
-e5 = [s15.edges()[i] for i in [339, 650, 651, 652, 653, 654, 341]]  # <- probe list tool: e5
-f_e5 = fillet_by_offset(e5, s15, 1, as_solid=1)  # <- probe offset fillet tool: e5
-s15 = union([s15, f_e5])  # <- probe offset fillet union: e5
-e6 = [s15.edges()[i] for i in [292, 626, 625, 624, 623, 622, 290]]  # <- probe list tool: e6
-f_e6 = fillet_by_offset(e6, s15, 1, as_solid=1)  # <- probe offset fillet tool: e6
-s15 = union([s15, f_e6])  # <- probe offset fillet union: e6
-e7 = [s15.edges()[i] for i in [407, 655, 721, 722, 720, 668, 404, 417, 635, 723, 724, 725, 622, 420, 365, 688, 687, 686, 685, 680, 361, 375, 705, 706, 707, 708, 709, 377, 729, 731, 733, 736, 737, 692, 441, 442, 446, 447, 703, 742, 743, 748, 751, 765]]  # <- probe list tool: e7
-f_e7 = fillet_by_offset(e7, s15, 1, as_solid=1)  # <- probe offset fillet tool: e7
-s15 = union([s15, f_e7])  # <- probe offset fillet union: e7
+e5 = [s15.edges()[i] for i in [339, 650, 651, 652, 653, 654, 341, 290, 618, 619, 620, 621, 622, 292, 412, 614, 715, 714, 713, 626, 409, 399, 646, 712, 711, 710, 658, 396, 353, 670, 675, 676, 677, 678, 367, 695, 696, 697, 698, 699, 369, 719, 721, 723, 726, 727, 682, 433, 439, 693, 732, 733, 738, 741, 755, 594, 822, 593, 599, 596, 611, 610, 820, 583, 582, 771, 772, 773, 763, 764, 758, 759, 876, 878, 879, 728, 731]]  # <- probe list tool: e5
+s15=round_creases(s15,e5,0.7)
 show(s15)
 
 
