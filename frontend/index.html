@@ -190,7 +190,7 @@
   #console .info { color: var(--muted); }
 
   #viewer-pane { flex: 1; position: relative; background: var(--viewer-bg); }
-  #viewer-pane canvas { display: block; }
+  #viewer-pane canvas { display: block; touch-action: none; }
 
   /* Interactive 2D Drawing tab -- sibling of #viewer-pane, swapped in/out
      of #main via the same display:none/.open convention every other
@@ -1172,7 +1172,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <div id="view-cube"><div id="view-cube-inner"></div><div class="vc-grip" title="Drag to move the view cube"></div></div>
       <div id="render-spinner">&#9203; rendering&hellip;</div>
       <div id="op-legend"></div>
-      <div id="viewer-hint">drag to orbit &middot; scroll to zoom &middot; right-drag to pan</div>
+      <div id="viewer-hint">drag to orbit &middot; scroll or pinch to zoom &middot; right-drag or two-finger drag to pan</div>
       <canvas id="axis-gizmo" width="84" height="84" title="Orientation indicator, same as OpenSCAD's small x/y/z corner indicator"></canvas>
       <div id="measure-panel">
         <div id="measure-panel-header">
@@ -2894,11 +2894,6 @@ let hasZoomFocus = false;
 
 function onViewerWheel(event) {
   event.preventDefault();
-  const rect = renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
-    ((event.clientX - rect.left) / rect.width) * 2 - 1,
-    -((event.clientY - rect.top) / rect.height) * 2 + 1
-  );
   // Multiplicative step per wheel notch. OrbitControls' own internal
   // default (0.95, i.e. ~5%/notch) reads as sluggish next to OpenSCAD's
   // scroll-wheel zoom, which covers noticeably more distance per notch --
@@ -2906,6 +2901,19 @@ function onViewerWheel(event) {
   // to match that feel.
   const factor = Math.pow(0.85, controls.zoomSpeed || 1.0);
   const zoomingIn = event.deltaY < 0;
+  zoomViewerAt(event.clientX, event.clientY, zoomingIn ? factor : 1 / factor);
+}
+
+// Zoom toward/away from whatever is under the screen point (clientX,
+// clientY). `scale` multiplies the camera-to-focus distance: < 1 zooms in,
+// > 1 zooms out. Shared by the mouse wheel (fixed step per notch) and the
+// two-finger touch pinch (continuous ratio of finger spreads).
+function zoomViewerAt(clientX, clientY, scale) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, camera);
   lastZoomFocus.copy(cursorWorldFocusPoint(raycaster));
@@ -2937,7 +2945,6 @@ function onViewerWheel(event) {
     // distance) now shrinks right along with how far you've zoomed in,
     // which is exactly the "rotation pivot stays close to what you're
     // looking at" behavior orbiting after zooming is supposed to have.
-    const scale = zoomingIn ? factor : 1 / factor;
     camera.position.lerp(lastZoomFocus, 1 - scale);
     controls.target.lerp(lastZoomFocus, 1 - scale);
   } else {
@@ -2952,7 +2959,7 @@ function onViewerWheel(event) {
     // (not just this one), which is exactly "translate so the point that
     // was under the cursor still is."
     const beforeOrigin = raycaster.ray.origin.clone();
-    const zoomScale = zoomingIn ? 1 / factor : factor;
+    const zoomScale = 1 / scale;
     camera.zoom = THREE.MathUtils.clamp(camera.zoom * zoomScale, 1e-3, 1e6);
     camera.updateProjectionMatrix();
     raycaster.setFromCamera(ndc, camera);
@@ -2964,6 +2971,45 @@ function onViewerWheel(event) {
   controls.update();
 }
 renderer.domElement.addEventListener('wheel', onViewerWheel, { passive: false });
+
+// ---------------------------------------------------------------------
+// Touch: two-finger pinch zoom. OrbitControls already turns one-finger
+// drag into orbit and two-finger drag into pan, but because enableZoom is
+// off (so the wheel can zoom to the cursor, above), its pinch-to-dolly is
+// off too. This puts pinch back, through the same zoomViewerAt(), so a
+// pinch zooms toward the point between the two fingers. It runs alongside
+// OrbitControls' own two-finger pan, so pinching and dragging together
+// zooms and pans at once. touch-action: none on the canvas (CSS) plus
+// preventDefault here keep the browser from zooming the whole page.
+// ---------------------------------------------------------------------
+let pinchLastDist = 0;
+function touchPairInfo(touches) {
+  const a = touches[0], b = touches[1];
+  return {
+    dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    x: 0.5 * (a.clientX + b.clientX),
+    y: 0.5 * (a.clientY + b.clientY),
+  };
+}
+renderer.domElement.addEventListener('touchstart', (e) => {
+  pinchLastDist = e.touches.length === 2 ? touchPairInfo(e.touches).dist : 0;
+  if (e.touches.length >= 2) e.preventDefault();
+}, { passive: false });
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (e.touches.length !== 2) return;
+  e.preventDefault();
+  const p = touchPairInfo(e.touches);
+  if (pinchLastDist > 0 && p.dist > 0) {
+    const scale = pinchLastDist / p.dist;
+    // Ignore sub-pixel jitter so a pure two-finger pan doesn't creep.
+    if (Math.abs(scale - 1) > 1e-3) zoomViewerAt(p.x, p.y, scale);
+  }
+  pinchLastDist = p.dist;
+}, { passive: false });
+renderer.domElement.addEventListener('touchend', (e) => {
+  pinchLastDist = e.touches.length === 2 ? touchPairInfo(e.touches).dist : 0;
+});
+renderer.domElement.addEventListener('touchcancel', () => { pinchLastDist = 0; });
 
 // ---------------------------------------------------------------------
 // Adaptive near/far clipping planes -- declared here (rather than down
