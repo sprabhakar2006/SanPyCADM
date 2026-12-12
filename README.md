@@ -91,7 +91,7 @@ The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most co
 | `hook` | A hook from a split sphere with sketched cuts, `fillet()` and an offset fillet (`fillet_by_offset`) round the lip, then `resize_solid()` to the final size |
 | `SanPyCADM Project3` | A plate with a pocket and a pattern of sketched holes, with `fillet()` and `chamfer()` on picked edge lists |
 | `SanPyCADM Project5` | A multi-part housing: swept body, bolt holes, bosses, `fillet()` and offset fillets, built step by step |
-| `SanPyCADM Project6` | A flanged ball-valve body: a spherical shell with three bolted flanges built from sketched profiles, joined with `union`/`difference`, blended with offset fillets (`fillet_by_offset`) and finished with `chamfer()` |
+| `SanPyCADM Project6` | A flanged ball-valve body: a spherical shell with three bolted flanges built from sketched profiles, extruded on their sketch planes, joined with `union`/`difference`, then rounded with `fillet()` and finished with `chamfer()` |
 | `SanPyCADM Project7` | A flat plate from one sketched outline (`clean_profile()`) with sketched holes |
 | `SanPyCADM Project8` | Two stacked extrusions with a pattern of sketched holes |
 | `SanPyCADM Project9` | A swept, filleted multi-body bracket: `sweep_sec2path`, `solid_from_2surfaces`, `split`, `fillet` and boolean cuts, then 76 inside creases of the slots rounded in one `round_creases()` call |
