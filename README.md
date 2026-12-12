@@ -52,7 +52,7 @@ show(difference(a, b))
 
 Both shapes are exact B-rep solids, so you can now click **Pick Edges/Faces**, select the edges of the hole and fillet them.
 
-Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 32, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
+Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 33, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
 
 ```python
 s9  = difference(union([swp(s6), swp(s7)]), swp(s8), swp(c1))   # body with cut-outs
@@ -79,7 +79,7 @@ SanPyCADM never switches to a mesh behind your back: shapes stay exact B-rep unl
 
 ## Examples and video tutorials
 
-The **Examples** dropdown in the toolbar loads **32 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
+The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
 
 | Example | What it shows |
 |---|---|
@@ -103,6 +103,7 @@ The **Examples** dropdown in the toolbar loads **32 ready-made models**. Most co
 | `SanPyCADM Project15` | An extruded plate with sketched holes, a second plate on a side face (`surface_line_vector`) and a pipe swept along a path (`sweep_sec2path`), bored out with `difference` |
 | `SanPyCADM Project16` | A block with two sketched slots, and a lug built on a side plane with sketched holes and a `cylinder` cut-out, joined with `union` |
 | `SanPyCADM Project17` | A plate with a raised block whose top is trimmed by a curved surface (`surface_from_4_lines` + `split`), filleted on picked edges, with sketched pockets cut in |
+| `SanPyCADM Project18` | A curved clip: a sketched section wrapped around a bent path with `wrap_around`, given a 2 mm wall (`surface_offset` + `solid_from_2surfaces`), cut by sketched profiles with `extrude_on_plane`, then rounded with `fillet()` and `fillet_variable()` |
 | `bracket_arm` | A bracket arm from one T-section swept along one path, with sketched cuts on its faces and `fillet()` on picked edges |
 | `pipe_elbow` | A 45-degree flanged pipe elbow: a circle swept along a sketched path, two bolted flanges, a bore, and fillets at the flange roots |
 | `pipe_junction` | A pipe junction with a bottom flange, a curved branch to a top flange and side lugs, all from sketches, finished with `fillet_variable()`, `fillet()` and `chamfer()` |
