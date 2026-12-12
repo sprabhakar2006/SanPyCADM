@@ -52,7 +52,7 @@ show(difference(a, b))
 
 Both shapes are exact B-rep solids, so you can now click **Pick Edges/Faces**, select the edges of the hole and fillet them.
 
-Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 29, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
+Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 32, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
 
 ```python
 s9  = difference(union([swp(s6), swp(s7)]), swp(s8), swp(c1))   # body with cut-outs
@@ -79,7 +79,7 @@ SanPyCADM never switches to a mesh behind your back: shapes stay exact B-rep unl
 
 ## Examples and video tutorials
 
-The **Examples** dropdown in the toolbar loads **29 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
+The **Examples** dropdown in the toolbar loads **32 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
 
 | Example | What it shows |
 |---|---|
@@ -94,17 +94,20 @@ The **Examples** dropdown in the toolbar loads **29 ready-made models**. Most co
 | `SanPyCADM Project6` | A flanged ball-valve body: a spherical shell with three bolted flanges built from sketched profiles, joined with `union`/`difference`, blended with offset fillets (`fillet_by_offset`) and finished with `chamfer()` |
 | `SanPyCADM Project7` | A flat plate from one sketched outline (`clean_profile()`) with sketched holes |
 | `SanPyCADM Project8` | Two stacked extrusions with a pattern of sketched holes |
-| `SanPyCADM Project9` | A swept, filleted multi-body part: `sweep_sec2path`, `solid_from_2surfaces`, `split`, `fillet` and boolean cuts |
+| `SanPyCADM Project9` | A swept, filleted multi-body bracket: `sweep_sec2path`, `solid_from_2surfaces`, `split`, `fillet` and boolean cuts, then 76 inside creases of the slots rounded in one `round_creases()` call |
 | `SanPyCADM Project10` | A multi-body part: unions of extruded sketches, many sketched cut-outs and pockets, then `fillet()` and `chamfer()` on picked edge lists |
 | `SanPyCADM Project11` | A bent, split and filleted bracket: `split()` with a plane, a `surface_line_vector` arm joined by `union`, large `fillet()` radii, then rows of sketched slots cut with `difference` |
-| `SanPyCADM Project12` | A pipe fitting: a cylinder joined to a swept branch and a flange with `union`, a hand-built blend at the junction (`o_3d` + `convert_3lines2fillet`), then bores cut with `cylinder` and `difference` |
+| `SanPyCADM Project12` | A pipe fitting: a cylinder joined to a swept branch and a flange with `union`, bores cut with `cylinder` and `difference`, and the junction blended with `fillet_variable()` on picked edges |
 | `SanPyCADM Project13` | A woven lamp shade: 20 tapered strands swept along a `bezier()` curve with `swp()`, rotated around the axis and mirrored to cross, on a ring base. Pure script, no sketches; change `n` and `t` to restyle it |
 | `SanPyCADM Project14` | A hollow knob: a `prism()` body with three sketched cut-outs, rounded with `fillet()` and `fillet_variable()`, then one face removed and the rest thickened into a 1 mm wall (`shell_from_faces` + `thicken_shell`) |
 | `SanPyCADM Project15` | An extruded plate with sketched holes, a second plate on a side face (`surface_line_vector`) and a pipe swept along a path (`sweep_sec2path`), bored out with `difference` |
 | `SanPyCADM Project16` | A block with two sketched slots, and a lug built on a side plane with sketched holes and a `cylinder` cut-out, joined with `union` |
+| `SanPyCADM Project17` | A plate with a raised block whose top is trimmed by a curved surface (`surface_from_4_lines` + `split`), filleted on picked edges, with sketched pockets cut in |
 | `bracket_arm` | A bracket arm from one T-section swept along one path, with sketched cuts on its faces and `fillet()` on picked edges |
 | `pipe_elbow` | A 45-degree flanged pipe elbow: a circle swept along a sketched path, two bolted flanges, a bore, and fillets at the flange roots |
 | `pipe_junction` | A pipe junction with a bottom flange, a curved branch to a top flange and side lugs, all from sketches, finished with `fillet_variable()`, `fillet()` and `chamfer()` |
+| `mobile_stand` | A phone stand: one sketched side profile extruded across, cut by sketched profiles on its faces, then filleted |
+| `car_seat` | A moulded car seat from freeform surfaces: a shell stitched from fitted surfaces, faces merged with `merge_faces()`, thickened with `thicken_shell(..., mitre=True)`, its creases rounded with `round_creases()`, and pads split to the seat surface and joined with `union` |
 | `soap_dish` | A draining soap dish: a perforated insert with spikes resting on posts in a tray, each shell one `prism()` with every rounding in its 2D sketches |
 | `cradle_block` | A cradle block from a 3-view drawing: base with an arch, two uprights with a round cradle, a through hole and pockets |
 | `angle_bracket` | A 120-degree angle bracket with a rib, a slot and counterbored holes, from a drawing |
@@ -125,7 +128,7 @@ To get started, watch [SanPyCADM](https://youtu.be/39NmMVzsJkM), [Installing San
 | [SanPyCADM Project 3](https://youtu.be/7K8bWrsFq4w) | `SanPyCADM Project3` |
 | [SanPyCADM Project 7](https://youtu.be/s36XOSCyl9Y) | `SanPyCADM Project7` |
 | [SanPyCADM Project 8](https://youtu.be/fBgigryKavI) | `SanPyCADM Project8` |
-| [SanPyCADM Project 9](https://youtu.be/XPLlQ9QJJwA) | `SanPyCADM Project9` |
+| [SanPyCADM Project 9](https://youtu.be/XPLlQ9QJJwA) | `SanPyCADM Project9` (the video rounds the slots with offset fillets; the example now uses `round_creases()`) |
 | [SanPyCADM Project 10](https://youtu.be/KFkZM5buWSI) | `SanPyCADM Project10` |
 | [Application variable fillet. SanPyCADM Project14](https://youtu.be/X0tqnVrLbXI) | `SanPyCADM Project14` |
 | [hook](https://youtu.be/KUJ8qi3B2Aw) | `hook` |
@@ -159,6 +162,34 @@ If an OCCT fillet fails, the error now names the edges that don't fit and roughl
 ### Offset fillet with live preview
 For corners where an OCCT fillet won't work, use **Offset fillet (live preview)** inside the Pick Edges/Faces panel. Pick the edge chain, set an offset for each of the two faces, and the 3D view shows the two offset lines (cyan and orange) with arrows pointing away from the edge, before anything is built. Flip a side with one click, let it detect an outer edge (cut) or inner corner (add) automatically, and remove self-crossing loops at corners. **Apply** writes the `fillet_by_offset(...)` code into the script.
 
+`fillet_by_offset` also works on surface models (open shells), not only on solids.
+
+### Round many creases at once: round_creases
+`round_creases(shape, edges, r)` rounds a whole set of creases with rolling-ball fillets of one radius in a single call, without booleans. It is built for freeform parts (lofted, swept or fitted surfaces), where `fillet()` fails or leaves seams where fillets meet:
+
+```python
+e2 = [s10.edges()[i] for i in [39, 40, 41, 43, 42, 44, 50, 49, 3]]  # <- probe list tool: e2
+s11 = round_creases(s10, e2, 30)
+```
+
+- Outside (convex) creases cut material away and inside (concave) creases fill it in; round each kind in its own call.
+- Where three rounded edges meet it builds a spherical corner patch; where two meet it mitres them; a rounded edge ending at a sharp corner runs out into the faces beyond.
+- Where a crease flattens out towards a corner, the fillet narrows to a point at that corner. If that can't be built at one corner, only that end stops short.
+- It cleans up the selection: tiny edges (much shorter than the radius) that join two picked edges are rounded too, and a picked edge whose open end can't be capped is left sharp. The console names each one by its edge index.
+
+Two helpers prepare freeform shells for it:
+
+- `thicken_shell(shell, amount, mitre=True)` turns a stitched shell into a solid with mitred (sharp) outside corners, ready to be rounded.
+- `coplanar_faces(shell)` lists faces that lie in one plane and touch, and `merge_faces(shell)` merges them, so a seam between them isn't treated as a crease.
+
+The `car_seat` example uses all of this; `SanPyCADM Project9` uses `round_creases()` on a solid built with booleans.
+
+### Mould parting line
+`parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
+
+### Operation colours and machined faces
+The palette toggle in the viewer colours the faces each operation made (fillet, round_creases, chamfer, difference, split, union, thicken_shell and others), one colour per operation, with a legend that switches each one on or off. `machined(part, faces)`, or **Mark machined** in the Pick Edges/Faces panel, marks faces as machined; they show in their own colour behind a separate toggle. Both are display only: geometry and face order don't change.
+
 ### Materials and mass properties
 `materials()` lists the built-in materials (steel, aluminium, brass, ABS, PLA and more, each with a density and display colour). `material(part, "steel")` assigns one to a solid and colours it in the view; pass `density=` (g/cm³) for anything else. `mass_properties(part)` prints the volume, surface area, mass, centre of mass and moments of inertia to the console, and returns them as a dictionary.
 
@@ -166,13 +197,16 @@ For corners where an OCCT fillet won't work, use **Offset fillet (live preview)*
 `linear_extrude()`, `prism()`, `rotate_extrude()` and `extrude_on_plane()` warn in the console when a 2D profile is open or crosses itself, the usual cause of spiky end caps. `clean_profile(sec)` trims the overshoot and closes it, and `check_profile(sec)` reports the problem on its own.
 
 ### Sketch, variables and GUI Functions
-- The **2D Sketch** panel and **Sketch on Face** send profiles into your script.
+- The **2D Sketch** panel and **Sketch on Face** send profiles into your script. Tools that take a typed value (offset, arcs, tangent arcs, circles, polygons) preview their result as you type, with the alternatives drawn dashed.
 - The **Variables** panel lists everything in memory, jumps to the line that defined it, and previews any variable as a line or points in the 3D view.
 - **GUI Functions** run many library functions from small panels and write real code into the editor.
 - The **Find function** palette (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>) searches by task.
 
 ### A notebook-style kernel
 Variables persist between renders, so a slow step can run once, be commented out, and everything after it iterated on for free. **Pause** stops a Render before its next line and **Resume** carries on from there after you edit the code. If a line gets stuck, **Stop / Restart Kernel** interrupts it; your 2D sketches are kept and sent back to the new kernel. <kbd>Tab</kbd> completes function names and <kbd>Shift</kbd>+<kbd>Tab</kbd> shows a signature and docs.
+
+### 3D viewer and touch screens
+Drag to orbit, scroll to zoom towards the cursor, right-drag to pan. On a touch screen, pinch with two fingers to zoom towards the pinch and drag with two fingers to pan. A point grid passed to `show()` that is an open surface (rows running edge to edge, e.g. from `surface_from_4_lines()`) is shown as a surface.
 
 ### Measure, dimension, draw
 Measure vertices and edges and place labelled dimensions in the 3D view. For engineering drawings (views, sections, dimensions, datums and geometric tolerances) use **GD&T** (below).
@@ -198,6 +232,7 @@ Export STL, OBJ, STEP, SVG and DXF. Scripts are plain `.py` files, openable in a
 - Mesh import (`import_mesh`, `import_profile(s)`) and the mesh `resize` are not ported yet; for B-rep solids use `resize_solid()`.
 - Exact B-rep cuts with long, nearly touching multi-turn threads are unreliable in OpenCASCADE; use `as_mesh()` for those.
 - Mesh results cannot be filleted or exported as exact STEP.
+- `round_creases()` uses one radius per call and doesn't mix outside and inside creases; a crease that bends more tightly than the ball can follow (very large radius on a small part) may leave a visible step at the corners.
 - Builds aren't signed or notarized yet, hence the first-launch warnings.
 
 ## Run from source
