@@ -98,13 +98,45 @@ def _recover_face_on_circles(shape, N, Vx, Vy, size, defl):
     out = []
     try:
         from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+        from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
+        from OCP.BRepLProp import BRepLProp_SLProps
+        from OCP.TopAbs import TopAbs_FACE
+        from .occ import to_face
         inter = IntCurvesFace_ShapeIntersector()
         inter.Load(shape, 1e-6)
         eps = size * 1e-3
-        exp = TopExp_Explorer(shape, TopAbs_EDGE)
-        while exp.More():
-            e = to_edge(exp.Current())
-            exp.Next()
+
+        # Only edges where at least one neighbouring face is seen from the
+        # front (its normal there is not square to the view direction). Seam
+        # edges of a sphere or a fillet (torus) can lie in a plane facing the
+        # viewer right on the silhouette, where the surface is seen edge-on;
+        # they are outline, not a face-on circle, and must be left to the
+        # hidden-line pass.
+        edges = []
+        fexp = TopExp_Explorer(shape, TopAbs_FACE)
+        while fexp.More():
+            fc = to_face(fexp.Current())
+            fexp.Next()
+            surf = BRepAdaptor_Surface(fc, True)
+            eexp = TopExp_Explorer(fc, TopAbs_EDGE)
+            while eexp.More():
+                e = to_edge(eexp.Current())
+                eexp.Next()
+                if any(e.IsSame(o) for o in edges):
+                    continue
+                try:
+                    c2 = BRepAdaptor_Curve2d(e, fc)
+                    uv = c2.Value(0.5 * (c2.FirstParameter() + c2.LastParameter()))
+                    props = BRepLProp_SLProps(surf, uv.X(), uv.Y(), 1, 1e-7)
+                    if not props.IsNormalDefined():
+                        continue
+                    nn = props.Normal()
+                except Exception:
+                    continue
+                if abs(nn.X() * N[0] + nn.Y() * N[1] + nn.Z() * N[2]) > 0.05:
+                    edges.append(e)
+
+        for e in edges:
             a = BRepAdaptor_Curve(e)
             f, l = a.FirstParameter(), a.LastParameter()
             n = 48
@@ -459,7 +491,14 @@ def project_view(part, frame, name, mode="auto", basis=None, shape=None, with_hi
             def _same(c, r):
                 return (c["k"] in ("A", "C") and abs(c["r"] - r["r"]) < 1e-2
                         and math.hypot(c["c"][0] - r["c"][0], c["c"][1] - r["c"][1]) < 1e-2)
-            visible = [c for c in visible if not any(_same(c, r) for r in rec)]
+            # Replace a hidden-line arc only where the recovered arcs cover all
+            # of it; otherwise keep it, so no part of an outline is ever lost.
+            r_step = max(size / 400.0, 0.05)
+            r_tol = max(size * 2e-4, 0.01)
+            r_idx = SegIndex(rec, r_step, max(size / 40.0, 0.5))
+            visible = [c for c in visible
+                       if not (any(_same(c, r) for r in rec)
+                               and all(r_idx.dist(p, r_tol) <= r_tol for p in sample(c, r_step)))]
             visible = _merge_arcs(_dedupe(visible + rec))
 
     step = max(size / 400.0, 0.05)
