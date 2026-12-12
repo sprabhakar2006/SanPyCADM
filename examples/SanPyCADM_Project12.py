@@ -9,12 +9,8 @@ c1=cylinder(r=4,h=40,center=1)
 c2=translate([0,0,5],cylinder(r=7.5,h=20))
 c3=translate([0,0,-25],cylinder(r=7.5,h=20))
 s7=difference(s6,c1,c2,c3)
-e1 = [s7.edges()[i] for i in [58, 59, 60]]  # <- probe list tool: e1
-e1=sample_curve(wire_from_edges(e1),400)
-e2=a_(e1)[[0,183,184,215,216,399]].tolist()
-# a=path_offset3d(e2,2)
-a=o_3d(e2,s2,2)
-b=translate(rot('y20',[0,0,2]),e2)
-f1=swp(convert_3lines2fillet(a,b,e2))
-s7=union([s7,f1])
+e1 = [s7.edges()[i] for i in [66, 74]]  # <- probe list tool: e1
+s7 = fillet_variable(s7, e1, 0.01)  # <- probe variable fillet: e1
+e2 = [s7.edges()[i] for i in [0]]  # <- probe list tool: e2
+s7 = fillet_variable(s7, e2, 1)  # <- probe variable fillet: e2
 show(s7)
