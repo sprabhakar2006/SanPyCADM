@@ -185,6 +185,10 @@ Two helpers prepare freeform shells for it:
 
 The `car_seat` example uses all of this; `SanPyCADM Project9` uses `round_creases()` on a solid built with booleans.
 
+<img src="docs/screenshot-car-seat.png" width="820" alt="SanPyCADM: the car_seat script on the left, the moulded car seat with its rounded creases rendered on the right">
+
+<sub>The `car_seat` example: a freeform shell thickened, its creases rounded with `round_creases()`, and padded.</sub>
+
 ### Mould parting line
 `parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
 
