@@ -14,7 +14,7 @@ s5=surface_line_vector(sec2_3d,[0,-30,0],1)
 s6=difference(s4,s5)
 e3 = [s6.edges()[i] for i in [2]]  # <- probe list tool: e3
 s6 = fillet(s6, e3, 1.5)  # <- probe fillet tool: e3
-e4 = [s6.edges()[i] for i in [20, 18, 17, 15, 22]]
-f_e4 = fillet_by_offset(e4, s6, 1.4, as_solid=1)  # <- probe offset fillet tool: e4
-s6 =resize_solid( difference(s6, f_e4),[40,30,15])  # <- probe offset fillet union: e4
+e4 = [s6.edges()[i] for i in [20, 18, 17, 15, 22]]  # <- probe list tool: e4
+s6 = fillet_smooth(e4, s6, 1.4)
+s6 = resize_solid(s6, [40, 30, 15])
 show(s6)

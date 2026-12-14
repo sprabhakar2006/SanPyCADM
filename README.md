@@ -88,7 +88,7 @@ The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most co
 | `hollow_cylinder_with_star` | `solid_line_vector()` extrusions, plane cuts and a star cut-out |
 | `split_demo` | Cutting a solid with `split(..., keep="top")` |
 | `wavy_box` | A wavy-walled box: a `sinewave()` surface wrapped around a rounded path with `wrap_surface_around_path`, offset to a shell, split by a plane and filleted |
-| `hook` | A hook from a split sphere with sketched cuts, `fillet()` and an offset fillet (`fillet_by_offset`) round the lip, then `resize_solid()` to the final size |
+| `hook` | A hook from a split sphere with sketched cuts, `fillet()` and `fillet_smooth()` round the lip, then `resize_solid()` to the final size |
 | `SanPyCADM Project3` | A plate with a pocket and a pattern of sketched holes, with `fillet()` and `chamfer()` on picked edge lists |
 | `SanPyCADM Project5` | A multi-part housing: swept body, bolt holes, bosses, `fillet()` and offset fillets, built step by step |
 | `SanPyCADM Project6` | A flanged ball-valve body: a spherical shell with three bolted flanges built from sketched profiles, extruded on their sketch planes, joined with `union`/`difference`, then rounded with `fillet()` and finished with `chamfer()` |
