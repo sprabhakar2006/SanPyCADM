@@ -189,6 +189,21 @@ The `car_seat` example uses all of this; `SanPyCADM Project9` uses `round_crease
 
 <sub>The `car_seat` example: a freeform shell thickened, its creases rounded with `round_creases()`, and padded.</sub>
 
+### Fillets on tight creases: fillet_smooth
+`fillet_smooth(edges, sol, r)` rounds an edge chain (open or a closed loop) with a radius-`r` fillet where `fillet()` and `fillet_by_offset` fail, for example the crease of a union whose path bends tighter than `r`:
+
+```python
+e1 = [sol2.edges()[i] for i in [119, 120, 121, 124]]  # <- probe list tool: e1
+sol3 = fillet_smooth(e1, sol2, 0.5)
+```
+
+- It builds a smooth filler from exact circular arcs between the two offset lines, adds it on inside (concave) edges and cuts it away on outside (convex) edges.
+- Where the crease bends more tightly than a ball of radius `r` can follow, it shrinks the ball just enough there and grows it back gradually. The console gives the smallest radius used and where.
+- It suits creases between the same two faces. Where a face beside the crease changes and the angle between the faces jumps (the slots in `SanPyCADM Project9`), use `round_creases()`.
+- `verbose=True` prints progress.
+
+`offset_edge(edges, sol, d)` returns the line offset across the surface from an edge chain by `d`: a positive `d` walks across one adjacent face, a negative `d` across the other.
+
 ### Mould parting line
 `parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
 
