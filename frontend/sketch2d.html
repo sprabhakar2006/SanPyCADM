@@ -225,6 +225,7 @@
       <button class="tool-btn" data-tool="chamfer">&#9698; Chamfer corner <span class="k">H</span></button>
       <button class="tool-btn" data-tool="trim">&#9587; Trim <span class="k">G</span></button>
       <button class="tool-btn" data-tool="extend">&#8599; Extend</button>
+      <button class="tool-btn" data-tool="extendfree" title="Carry a line on in its own direction, by mouse or by an exact length -- nothing needs to be in its path">&#10511; Extend freely</button>
       <button class="tool-btn" data-tool="difference">&#8854; Difference <span class="k">D</span></button>
       <button class="tool-btn" data-tool="intersection">&#8745; Intersection</button>
       <button class="tool-btn" data-tool="hatch">&#9641; Hatch lines <span class="k">K</span></button>
@@ -786,6 +787,126 @@
       if (d < bestD) { bestD = d; best = ent; }
     }
     return best;
+  }
+  // The open chain nearest to `world` -- unlike pickEntityAt(), a closed
+  // shape, circle or dimension the line's end happens to touch can't win.
+  function pickOpenChainAt(world, thresholdWorld) {
+    let best = null, bestD = thresholdWorld;
+    for (const ent of visibleEntities()) {
+      if (ent.type !== 'chain' || ent.closed || ent.points.length < 2) continue;
+      const d = distToEntity(ent, world);
+      if (d < bestD) { bestD = d; best = ent; }
+    }
+    return best;
+  }
+
+  // ---- Extend freely: carry an open end forward in its own direction ----
+  // Used by its own tool, and by Extend when nothing lies in the path.
+  // While it runs, pending[0] is { id, atStart, end, dir, append }.
+  function startFreeExtend(target, world, screenPos) {
+    const P = target.points, n = P.length;
+    const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const atStart = dist(world, P[0]) < dist(world, P[n - 1]);
+    const pts = (atStart ? P.slice().reverse() : P).filter((p, i, arr) => !i || dist(p, arr[i - 1]) > 1e-7);
+    const m = pts.length;
+    if (m < 2) { setStatus('That line has no length, so it has no direction to extend in.', false); return; }
+    const end = pts[m - 1], prev = pts[m - 2];
+    let ang = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
+    // An end made of short, evenly turning facets is an arc or curve: leave
+    // along its true tangent (half a facet's turn past the last facet) and
+    // add a new straight piece instead of stretching that last facet.
+    let append = false;
+    if (m > 2) {
+      const pp = pts[m - 3], l1 = dist(pp, prev), l2 = dist(prev, end);
+      let turn = ang - Math.atan2(prev[1] - pp[1], prev[0] - pp[0]);
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) > 1e-4 && Math.abs(turn) < 0.35 && l1 < 1.5 * l2 && l2 < 1.5 * l1) { append = true; ang += turn / 2; }
+    }
+    pending = [{ id: target.id, atStart, end: end.slice(), dir: [Math.cos(ang), Math.sin(ang)], append }];
+    showEntry(`
+      <div class="row"><label>Extend by <input type="text" inputmode="decimal" id="xf-len" step="any"></label></div>
+      <div class="row"><button id="xf-go" class="primary-action">Extend</button><button id="xf-cancel">Cancel</button></div>
+    `, screenPos);
+    const cancel = () => { pending = []; hideEntry(); draw(); };
+    const inp = document.getElementById('xf-len');
+    inp.oninput = () => draw();
+    inp.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); cancel(); } };
+    document.getElementById('xf-go').onclick = () => finishFreeExtend();
+    document.getElementById('xf-cancel').onclick = cancel;
+    setTimeout(() => inp.focus(), 0); // after the canvas click has finished taking the focus
+    if (tool === 'extend') setStatus('Nothing in its path -- move the mouse and click to set the length, or type it.');
+    draw();
+  }
+  // Where the extension ends right now: { len, guide }. A typed length wins;
+  // otherwise it's the cursor's position along the line, caught by (in this
+  // order) a point under the cursor, a crossing with another shape, a
+  // crossing with another edge's own extension (`guide` is the gap to draw
+  // in for that one), and the grid.
+  function freeExtendState() {
+    const s = pending[0], [ex, ey] = s.end, [dx, dy] = s.dir;
+    const inp = document.getElementById('xf-len');
+    if (inp && inp.value.trim()) return { len: parseNum(inp.value), guide: null };
+    const along = (p) => (p[0] - ex) * dx + (p[1] - ey) * dy;
+    const v = nearestVertex(hoverWorld);
+    if (v && along(v) > 1e-6) return { len: along(v), guide: null };
+    const cur = along(hoverWorld), tol = 8 / view.scale, minLen = 25 / view.scale;
+    const segs = referenceSegments.map(r => [r.p1, r.p2]);
+    for (const ent of visibleEntities()) {
+      if (ent.type !== 'chain' && ent.type !== 'circle') continue;
+      const es = entitySegments(ent);
+      if (ent.id === s.id) { if (s.atStart) es.shift(); else es.pop(); }
+      for (const sg of es) segs.push(sg);
+    }
+    let real = null, virt = null;
+    for (const [a, b] of segs) {
+      const wx = b[0] - a[0], wy = b[1] - a[1], L = Math.hypot(wx, wy);
+      const den = dx * wy - dy * wx;
+      if (L < 1e-9 || Math.abs(den) < 1e-6 * L) continue; // no length, or parallel
+      const len = ((a[0] - ex) * wy - (a[1] - ey) * wx) / den;
+      const off = Math.abs(len - cur);
+      if (len < 1e-6 || off > tol) continue;
+      const u = ((a[0] - ex) * dy - (a[1] - ey) * dx) / den;
+      if (u >= -1e-9 && u <= 1 + 1e-9) { if (!real || off < real.off) real = { len, off, guide: null }; }
+      else if (L > minLen && (!virt || off < virt.off)) virt = { len, off, guide: u < 0 ? a : b };
+    }
+    if (real || virt) return real || virt;
+    return { len: snapEnabled() ? along(hoverSnapped) : cur, guide: null };
+  }
+  function finishFreeExtend() {
+    const s = pending[0], ent = s && entityById(s.id);
+    if (!ent) { pending = []; hideEntry(); draw(); return; } // e.g. undone or deleted meanwhile
+    const { len } = freeExtendState();
+    if (!isFinite(len) || len <= 1e-6) {
+      setStatus('Move ahead of the line\'s end, or type a length greater than 0.', false);
+      setTimeout(() => { const inp = document.getElementById('xf-len'); if (inp) inp.focus(); }, 0); // ready to type again
+      return;
+    }
+    const np = [s.end[0] + s.dir[0] * len, s.end[1] + s.dir[1] * len].map(c => Math.round(c * 1e6) / 1e6);
+    const pts = s.atStart ? ent.points.slice().reverse() : ent.points.slice();
+    if (s.append) pts.push(np); else pts[pts.length - 1] = np;
+    ent.points = s.atStart ? pts.reverse() : pts;
+    pending = []; hideEntry();
+    pushHistory(); refreshSidebar(); draw();
+    setStatus('Extended by ' + (+len.toFixed(4)) + '.');
+  }
+  function drawFreeExtend() {
+    const s = pending[0], { len, guide } = freeExtendState();
+    const at = (l) => w2s([s.end[0] + s.dir[0] * l, s.end[1] + s.dir[1] * l]);
+    const a = at(0), far = at((wrap.clientWidth + wrap.clientHeight) * 2 / view.scale);
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,204,102,0.6)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(far[0], far[1]); ctx.stroke();
+    const ok = isFinite(len) && len > 1e-6;
+    const inp = document.getElementById('xf-len');
+    if (inp) inp.placeholder = ok ? String(+len.toFixed(3)) : 'length';
+    if (ok) {
+      const b = at(len);
+      if (guide) { const g = w2s(guide); ctx.beginPath(); ctx.moveTo(g[0], g[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.strokeStyle = getCss('--select'); ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      ctx.fillStyle = getCss('--select');
+      ctx.beginPath(); ctx.arc(b[0], b[1], 3.5, 0, 7); ctx.fill();
+    }
+    ctx.setLineDash([]);
   }
   function findNearestCorner(world) {
     let best = null, bestD = 12 / view.scale;
@@ -1795,6 +1916,41 @@
   function snapshot() {
     return JSON.stringify({ chain, entities });
   }
+  // ---- Duplicate points ----
+  // Two neighbouring points in the same place make a zero-length edge, which
+  // Fillet/Offset and the 3D side trip over. They come from clicking a spot
+  // twice, and from fillet arcs, trims and joins that start on a point that's
+  // already there. pushHistory() -- the one step every edit, open, restore
+  // and import ends with -- removes them. The tolerance is just above the
+  // 5-decimal rounding of computed points, far below any real feature.
+  const SAME_PT = 2e-5;
+  const samePt = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= SAME_PT;
+  function withoutDuplicatePoints(pts, closed) {
+    const out = [];
+    for (const p of pts) if (!out.length || !samePt(out[out.length - 1], p)) out.push(p);
+    // keep the true end point where it is, not a near-copy just before it
+    if (out.length > 1 && !closed) out[out.length - 1] = pts[pts.length - 1];
+    while (closed && out.length > 2 && samePt(out[0], out[out.length - 1])) out.pop();
+    return out;
+  }
+  // Cleans the whole sketch in place; returns how many points went from
+  // finished shapes. A shape with no size at all (every point the same) is
+  // dropped.
+  function removeDuplicatePoints() {
+    let removed = 0;
+    chain.points = withoutDuplicatePoints(chain.points, false);
+    entities = entities.filter(ent => {
+      if ((ent.type !== 'chain' && ent.type !== 'circle') || !Array.isArray(ent.points)) return true;
+      const pts = withoutDuplicatePoints(ent.points, !!ent.closed);
+      if (pts.length === ent.points.length) return true;
+      removed += ent.points.length - pts.length;
+      ent.points = pts;
+      if (pts.length > 1) return true;
+      selected.delete(ent.id);
+      return false;
+    });
+    return removed;
+  }
   function pushHistory() {
     // Every entity-creating tool in this whole file ends with a call here
     // -- rather than editing every single "entities.push({...})" call
@@ -1808,10 +1964,17 @@
     // layer they came from rather than jumping to the current one --
     // this backfill only fires for entities that skipped that too.
     for (const e of entities) { if (e.layerId == null) e.layerId = currentLayerId; }
+    const removed = removeDuplicatePoints();
+    if (removed) setTimeout(() => { // after the calling tool's own message
+      const note = 'Removed ' + removed + ' duplicate point' + (removed === 1 ? '' : 's') + '.';
+      setStatus((statusEl.textContent ? statusEl.textContent + ' ' : '') + note);
+    }, 0);
     invalidateBBoxCache();
+    const snap = snapshot();
+    if (historyIdx >= 0 && history[historyIdx] === snap) return; // e.g. same spot clicked twice: nothing to undo
     historyIdx++;
     history.length = historyIdx;
-    history.push(snapshot());
+    history.push(snap);
     if (history.length > 200) { history.shift(); historyIdx--; }
   }
   function restore(snap) {
@@ -1925,8 +2088,13 @@
   // ---- drawing ----
   function draw() {
     const w = wrap.clientWidth, h = wrap.clientHeight;
+    // Set the scale outright instead of multiplying the current one, and drop
+    // any dash/alpha left over: if an error ever stops a redraw part-way, the
+    // next one still starts clean (it used to pile up as a zoom that Zoom to
+    // fit couldn't undo).
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
     ctx.save();
-    ctx.scale(devicePixelRatio, devicePixelRatio);
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = getCss('--bg'); ctx.fillRect(0, 0, w, h);
 
@@ -2326,6 +2494,7 @@
     ctx.setLineDash([]);
   }
   function drawPreview() {
+    if ((tool === 'extend' || tool === 'extendfree') && pending.length) { drawFreeExtend(); return; }
     const last = chain.points.length ? chain.points[chain.points.length - 1] : null;
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = 'rgba(91,141,239,0.7)'; ctx.lineWidth = 1.4;
@@ -2691,7 +2860,8 @@
     offset: 'Click a shape, then enter a distance (try a negative number to flip which side it offsets to).',
     chamfer: 'Click a corner of a shape, or where two separate lines meet, then set a straight-cut distance.',
     trim: 'Click the piece of a shape (between where it crosses other shapes) that you want removed.',
-    extend: 'Click near the open end of a line/arc/polyline you want to lengthen -- it extends forward until it reaches the nearest other shape.',
+    extend: 'Click near the open end of a line/arc/polyline you want to lengthen -- it extends forward until it reaches the nearest other shape. If nothing is in its path, you set the length yourself: move the mouse and click, or type it.',
+    extendfree: 'Click near the open end of a line/arc/polyline, then move the mouse to carry it forward in its own direction and click to set the length (or type it below). It catches where it crosses other shapes, or where they would cross if they were longer. <b>Esc</b> cancels.',
     difference: 'Click the shape to keep, then click the shape to cut it with.',
     intersection: 'Click one shape, then click another it overlaps -- keeps only the region where they overlap, discarding the rest of both.',
     hatch: 'Select one or more shapes first (Select tool, Shift-click for more), then set angle/spacing and generate.',
@@ -2764,6 +2934,15 @@
     // isn't a real line or shape (no length, no corners); silently drop it
     // instead of creating a degenerate 1-point entity. A genuine 2-point
     // line is still allowed through, closed or not, as before.
+    chain.points = withoutDuplicatePoints(chain.points, false);
+    // Finished by clicking back on its own start point: that's a closed
+    // shape, not an open one that stores the same corner twice.
+    const onStart = chain.points.length >= 4 && samePt(chain.points[0], chain.points[chain.points.length - 1]);
+    if (onStart) {
+      chain.points.pop();
+      if (!closed) setStatus('It ended on its start point, so it was closed.');
+      closed = true;
+    }
     if (chain.points.length < 2) { chain = { points: [], closed: false }; pending = []; draw(); return; }
     chain.closed = closed;
     entities.push({ id: nextEntityId++, type: 'chain', closed: chain.closed, points: chain.points.slice() });
@@ -3474,12 +3653,14 @@
       } catch (e) { setStatus('Trim failed: ' + describeError(e), false); }
       return;
     }
-    if (tool === 'extend') {
-      const target = pickEntityAt(worldRaw, 10 / view.scale);
-      if (!target || target.type !== 'chain' || target.closed || target.points.length < 2) {
+    if ((tool === 'extend' || tool === 'extendfree') && pending.length) { finishFreeExtend(); return; }
+    if (tool === 'extend' || tool === 'extendfree') {
+      const target = pickOpenChainAt(worldRaw, 10 / view.scale);
+      if (!target) {
         setStatus('Click closer to the open end of a line, arc, or polyline.', false);
         return;
       }
+      if (tool === 'extendfree') { startFreeExtend(target, worldRaw, screenPos); return; }
       const otherSegs = [];
       for (const ent of visibleEntities()) {
         if (ent.id === target.id || ent.type === 'dimension' || ent.type === 'text') continue;
@@ -3498,7 +3679,12 @@
         const data = await api('/api/extend_line', { points: sendPts, other_segs: otherSegs });
         target.points = extendStart ? data.points.slice().reverse() : data.points;
         pushHistory(); refreshSidebar(); draw();
-      } catch (e) { setStatus('Extend failed: ' + describeError(e), false); }
+      } catch (e) {
+        // Nothing in its path (or the request failed): let the user carry
+        // the line forward by hand rather than stopping at an error. Skip
+        // it if they've moved on to something else in the meantime.
+        if (tool === 'extend' && !pending.length && entityById(target.id) === target) startFreeExtend(target, worldRaw, screenPos);
+      }
       return;
     }
     if (tool === 'difference') {

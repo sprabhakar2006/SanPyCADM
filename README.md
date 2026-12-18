@@ -204,6 +204,22 @@ sol3 = fillet_smooth(e1, sol2, 0.5)
 
 `offset_edge(edges, sol, d)` returns the line offset across the surface from an edge chain by `d`: a positive `d` walks across one adjacent face, a negative `d` across the other.
 
+### Fillets fillet() can't do: fillet_ball
+`fillet_ball(shape, edges, r)` rounds edges by rolling a ball of radius `r` along them. It works the ball's path out from the faces itself and doesn't use OpenCASCADE's fillet code, so it handles edges `fillet()` refuses: ones that end at tiny edges, on sloped faces or in other awkward spots.
+
+```python
+e4 = [s10.edges()[i] for i in [221, 220, 212, 229]]  # <- probe list tool: e4
+s10 = fillet_ball(s10, e4, 1)
+```
+
+- Called the same way as `fillet()`. Edges that follow on smoothly from a picked one are rounded too, inside and outside edges can be mixed, and where three picked edges meet in a corner it puts a round, ball-shaped corner there.
+- Where an edge bends more tightly than the ball, the radius shrinks just there, and the console says where and to what size.
+- If a place can't be rounded, the error lists each one with its position. `verbose=True` prints more detail.
+- It is slower than `fillet()`: seconds to minutes, depending on the part. Use `fillet()` first and `fillet_ball()` where it fails. It works best on a part with tens of faces, so fillet pieces before the unions and differences that join them rather than at the end.
+
+### Solids from any sketches: loft_sections
+`loft_sections(sec1, sec2_3d, ...)` makes a solid through two or more closed outlines straight from the 2D Sketch, whatever number of points each has, wherever each starts and whichever way it runs. The outlines are matched by shape, so a corner stays a corner and a round stays round. `swp([sec1, sec2_3d])` uses it by itself when the sections have different numbers of points; `smooth=True` gives one smooth surface through three or more sections.
+
 ### Mould parting line
 `parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
 
@@ -218,6 +234,7 @@ The palette toggle in the viewer colours the faces each operation made (fillet, 
 
 ### Sketch, variables and GUI Functions
 - The **2D Sketch** panel and **Sketch on Face** send profiles into your script. Tools that take a typed value (offset, arcs, tangent arcs, circles, polygons) preview their result as you type, with the alternatives drawn dashed.
+- **Extend freely** in the 2D Sketch carries a line, arc or polyline on in its own direction, by mouse or by a typed length, with nothing needed in its path. Duplicate points (a spot clicked twice, or a fillet or trim starting on an existing point) are removed automatically, and **Zoom to fit** always works again.
 - The **Variables** panel lists everything in memory, jumps to the line that defined it, and previews any variable as a line or points in the 3D view.
 - **GUI Functions** run many library functions from small panels and write real code into the editor.
 - The **Find function** palette (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>) searches by task.
@@ -253,6 +270,7 @@ Export STL, OBJ, STEP, SVG and DXF. Scripts are plain `.py` files, openable in a
 - Exact B-rep cuts with long, nearly touching multi-turn threads are unreliable in OpenCASCADE; use `as_mesh()` for those.
 - Mesh results cannot be filleted or exported as exact STEP.
 - `round_creases()` uses one radius per call and doesn't mix outside and inside creases; a crease that bends more tightly than the ball can follow (very large radius on a small part) may leave a visible step at the corners.
+- `fillet_ball()` is much slower than `fillet()`, and on large parts built from many booleans (hundreds of faces) it can take many minutes or fail to merge a fillet; fillet the pieces before joining them.
 - Builds aren't signed or notarized yet, hence the first-launch warnings.
 
 ## Run from source
