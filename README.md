@@ -94,7 +94,7 @@ The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most co
 | `SanPyCADM Project6` | A flanged ball-valve body: a spherical shell with three bolted flanges built from sketched profiles, extruded on their sketch planes, joined with `union`/`difference`, then rounded with `fillet()` and finished with `chamfer()` |
 | `SanPyCADM Project7` | A flat plate from one sketched outline (`clean_profile()`) with sketched holes |
 | `SanPyCADM Project8` | Two stacked extrusions with a pattern of sketched holes |
-| `SanPyCADM Project9` | A swept, filleted multi-body bracket: `sweep_sec2path`, `solid_from_2surfaces`, `split`, `fillet` and boolean cuts, then 76 inside creases of the slots rounded in one `round_creases()` call |
+| `SanPyCADM Project9` | A swept multi-body bracket: `sweep_sec2path` sections joined with `swp` and `union`, its edges rounded with `fillet()`, `fillet_ball()` and `fillet_variable()` before the slots and holes are cut with `difference` |
 | `SanPyCADM Project10` | A multi-body part: unions of extruded sketches, many sketched cut-outs and pockets, then `fillet()` and `chamfer()` on picked edge lists |
 | `SanPyCADM Project11` | A bent, split and filleted bracket: `split()` with a plane, a `surface_line_vector` arm joined by `union`, large `fillet()` radii, then rows of sketched slots cut with `difference` |
 | `SanPyCADM Project12` | A pipe fitting: a cylinder joined to a swept branch and a flange with `union`, bores cut with `cylinder` and `difference`, and the junction blended with `fillet_variable()` on picked edges |
@@ -129,7 +129,7 @@ To get started, watch [SanPyCADM](https://youtu.be/39NmMVzsJkM), [Installing San
 | [SanPyCADM Project 3](https://youtu.be/7K8bWrsFq4w) | `SanPyCADM Project3` |
 | [SanPyCADM Project 7](https://youtu.be/s36XOSCyl9Y) | `SanPyCADM Project7` |
 | [SanPyCADM Project 8](https://youtu.be/fBgigryKavI) | `SanPyCADM Project8` |
-| [SanPyCADM Project 9](https://youtu.be/XPLlQ9QJJwA) | `SanPyCADM Project9` (the video rounds the slots with offset fillets; the example now uses `round_creases()`) |
+| [SanPyCADM Project 9](https://youtu.be/XPLlQ9QJJwA) | `SanPyCADM Project9` (the video rounds the slots with offset fillets; the example now rounds the edges with `fillet()`, `fillet_ball()` and `fillet_variable()` before cutting) |
 | [SanPyCADM Project 10](https://youtu.be/KFkZM5buWSI) | `SanPyCADM Project10` |
 | [Application variable fillet. SanPyCADM Project14](https://youtu.be/X0tqnVrLbXI) | `SanPyCADM Project14` |
 | [hook](https://youtu.be/KUJ8qi3B2Aw) | `hook` |
@@ -183,7 +183,7 @@ Two helpers prepare freeform shells for it:
 - `thicken_shell(shell, amount, mitre=True)` turns a stitched shell into a solid with mitred (sharp) outside corners, ready to be rounded.
 - `coplanar_faces(shell)` lists faces that lie in one plane and touch, and `merge_faces(shell)` merges them, so a seam between them isn't treated as a crease.
 
-The `car_seat` example uses all of this; `SanPyCADM Project9` uses `round_creases()` on a solid built with booleans.
+The `car_seat` example uses all of this.
 
 <img src="docs/screenshot-car-seat.png" width="820" alt="SanPyCADM: the car_seat script on the left, the moulded car seat with its rounded creases rendered on the right">
 
@@ -199,7 +199,7 @@ sol3 = fillet_smooth(e1, sol2, 0.5)
 
 - It builds a smooth filler from exact circular arcs between the two offset lines, adds it on inside (concave) edges and cuts it away on outside (convex) edges.
 - Where the crease bends more tightly than a ball of radius `r` can follow, it shrinks the ball just enough there and grows it back gradually. The console gives the smallest radius used and where.
-- It suits creases between the same two faces. Where a face beside the crease changes and the angle between the faces jumps (the slots in `SanPyCADM Project9`), use `round_creases()`.
+- It suits creases between the same two faces. Where a face beside the crease changes and the angle between the faces jumps, use `round_creases()`.
 - `verbose=True` prints progress.
 
 `offset_edge(edges, sol, d)` returns the line offset across the surface from an edge chain by `d`: a positive `d` walks across one adjacent face, a negative `d` across the other.
@@ -215,6 +215,7 @@ s10 = fillet_ball(s10, e4, 1)
 - Called the same way as `fillet()`. Edges that follow on smoothly from a picked one are rounded too, inside and outside edges can be mixed, and where three picked edges meet in a corner it puts a round, ball-shaped corner there.
 - Where an edge bends more tightly than the ball, the radius shrinks just there, and the console says where and to what size.
 - If a place can't be rounded, the error lists each one with its position. `verbose=True` prints more detail.
+- `SanPyCADM Project9` uses it on the bracket's edges, alongside `fillet()` and `fillet_variable()`.
 - It is slower than `fillet()`: seconds to minutes, depending on the part. Use `fillet()` first and `fillet_ball()` where it fails. It works best on a part with tens of faces, so fillet pieces before the unions and differences that join them rather than at the end.
 
 ### Solids from any sketches: loft_sections
@@ -241,6 +242,8 @@ The palette toggle in the viewer colours the faces each operation made (fillet, 
 
 ### A notebook-style kernel
 Variables persist between renders, so a slow step can run once, be commented out, and everything after it iterated on for free. **Pause** stops a Render before its next line and **Resume** carries on from there after you edit the code. If a line gets stuck, **Stop / Restart Kernel** interrupts it; your 2D sketches are kept and sent back to the new kernel. <kbd>Tab</kbd> completes function names and <kbd>Shift</kbd>+<kbd>Tab</kbd> shows a signature and docs.
+
+**Fast re-renders.** Render again and any line whose code and inputs haven't changed gives back its earlier result instead of being worked out again, and the shape on screen reuses its display mesh. A script with nothing changed re-renders in about a second, even when it took minutes the first time (`SanPyCADM Project9`: about 2 minutes, then under a second). After an edit, only the edited line and the lines that use its result run again; comments and spacing don't count as changes. The console says how much was reused. End a line with `# nocache` to make it always run; **Stop / Restart Kernel** forgets everything saved.
 
 ### 3D viewer and touch screens
 Drag to orbit, scroll to zoom towards the cursor, right-drag to pan. On a touch screen, pinch with two fingers to zoom towards the pinch and drag with two fingers to pan. A point grid passed to `show()` that is an open surface (rows running edge to edge, e.g. from `surface_from_4_lines()`) is shown as a surface.
