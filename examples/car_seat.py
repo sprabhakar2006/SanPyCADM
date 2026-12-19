@@ -30,11 +30,11 @@ s9=surface_from_4_lines(x8,x9,x10,x11)
 f4 =shell_from_faces([s5.faces()[i] for i in [0,4, 2, 1, 3, 5, 10]])
 sh1=shell_from_faces([swp_surf(s6),swp_surf(s7),swp_surf(s9)]+list(f4.faces()),tol=1)
 sh1=merge_faces(sh1,[sh1.faces()[0],sh1.faces()[3]])
-s10=thicken_shell(sh1,-30,mitre=True)
+s10=thicken_shell(sh1,-30,mitre=True,light=True)
 e2 = [s10.edges()[i] for i in [39, 40, 41, 43, 42, 44, 50, 49, 3]]  # <- probe list tool: e2
 s11 = round_creases(s10, e2, 30)
 
-e3 = [s11.edges()[i] for i in [41, 42, 73, 39, 43, 74, 40, 44, 20]]
+e3 = [s11.edges()[i] for i in [68, 69, 73, 66, 70, 74, 67, 71, 20]]
 s12 = round_creases(s11, e3, 20)
 e4 = [s12.edges()[i] for i in [108, 72, 68, 73, 78, 77, 79, 80, 102, 109, 22, 21, 15, 20, 19]]  # <- probe list tool: e4
 s13 = round_creases(s12, e4, 12)
