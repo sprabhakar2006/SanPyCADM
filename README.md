@@ -242,6 +242,8 @@ The palette toggle in the viewer colours the faces each operation made (fillet, 
 ### A notebook-style kernel
 Variables persist between renders, so a slow step can run once, be commented out, and everything after it iterated on for free. **Pause** stops a Render before its next line and **Resume** carries on from there after you edit the code. If a line gets stuck, **Stop / Restart Kernel** interrupts it; your 2D sketches are kept and sent back to the new kernel. <kbd>Tab</kbd> completes function names and <kbd>Shift</kbd>+<kbd>Tab</kbd> shows a signature and docs.
 
+**Fast re-renders.** Render again and any line whose code and inputs haven't changed gives back its earlier result instead of being worked out again, and the shape on screen reuses its display mesh. A script with nothing changed re-renders in about a second, even when it took minutes the first time (`SanPyCADM Project9`: about 6 minutes, then under a second). After an edit, only the edited line and the lines that use its result run again; comments and spacing don't count as changes. The console says how much was reused. End a line with `# nocache` to make it always run; **Stop / Restart Kernel** forgets everything saved.
+
 ### 3D viewer and touch screens
 Drag to orbit, scroll to zoom towards the cursor, right-drag to pan. On a touch screen, pinch with two fingers to zoom towards the pinch and drag with two fingers to pan. A point grid passed to `show()` that is an open surface (rows running edge to edge, e.g. from `surface_from_4_lines()`) is shown as a surface.
 
