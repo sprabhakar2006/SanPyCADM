@@ -1,41 +1,44 @@
+s1=sec1
+p1=rot('x90',path1)
+s2=sec2
+p2=rot('x90',path2)
+s3=sweep_sec2path(s1,p1)
+s4=sweep_sec2path(s2,p2)
+s5=swp([flip(s3[i])+s4[i] for i in range(len(s3))])
+s6=cylinder(r=55/2,h=20)
+s7=translate([-50,0,50],rot('y90',s6))
+p3=rot('x90',path3)
+p4=rot('x90',path4)
+s8=flip(sweep_sec2path(sec3,p3))
+s9=flip(sweep_sec2path(sec4,p4))
+s10=swp([flip(s8[i])+s9[i] for i in range(len(s8))])
+s11=swp(extrude_on_plane(sec5,sec5_plane,-20))
+s12=union([s5,s6,s7,s10,s11])
+e1 = [s12.edges()[i] for i in [235, 234, 90, 89]]  # <- probe list tool: e1
+s12 = fillet(s12, e1, 2)  # <- probe fillet tool: e1
+e2 = [s12.edges()[i] for i in [23, 26]]  # <- probe list tool: e2
+s12 = fillet(s12, e2, 2)  # <- probe fillet tool: e2
+e3 = [s12.edges()[i] for i in [66, 67, 58, 37, 31, 25, 42, 56, 62, 23, 139, 173, 176, 167, 143, 135, 141, 171]]  # <- probe list tool: e3
+s12 = fillet(s12, e3, 2)  # <- probe fillet tool: e3
+e4 = [s12.edges()[i] for i in [166, 221, 27, 66, 168, 218, 24, 76]]  # <- probe list tool: e4
+s12 = fillet_ball(s12, e4, 2)  # <- probe fillet tool: e4
+e5 = [s12.edges()[i] for i in [601, 600, 603, 615, 621, 617, 596, 606, 611, 616, 625, 631, 629, 626, 653, 654, 659, 657]]  # <- probe list tool: e5
+s12 = fillet_variable(s12, e5, 1.5)  # <- probe fillet tool: e5
 
-s1=sweep_sec2path(sec1,rot('x90', path1))
-s2=sweep_sec2path(sec2, rot('x90', path2))
-s3=swp(solid_from_2surfaces(s1,s2))
-c1=swp(linear_extrude(circle(55/2),20))
-e1 = [c1.edges()[i] for i in [5, 2, 0, 4]]  # <- probe list tool: e1
-c1 = fillet(c1, e1, 1)  # <- probe fillet tool: e1
-c2=translate([-50,0,50],rot('y90',c1))
-s4=sweep_sec2path(sec3,rot('x90', path3))
-s5=sweep_sec2path(sec4, rot('x90', path4))
-s6=swp(solid_from_2surfaces(s5,s4))
-s7=swp(linear_extrude(sec5_3d,-20))
-# show(s3, c1, c2, s6)
-f1 = [s7.faces()[i] for i in [12, 11, 10, 9, 8, 7, 6, 5, 4]]  # <- probe list tool: f1
-f1=shell_from_faces(f1)
-s6=split(s6,f1,'bottom')
-s8=swp(linear_extrude(sec6_3d,-20))
-# s9=union([s3,s6,s7,s8,c1,c2])
-s9=union([s7,s8])
-e2 = [s9.edges()[i] for i in [51, 2]]  # <- probe list tool: e2
-s9 = fillet(s9, e2, 1)  # <- probe fillet tool: e2
-e3 = [s9.edges()[i] for i in [33, 35, 37, 39, 41, 43, 45, 44, 42, 12, 13, 15, 17, 19, 21, 23, 22, 20]]  # <- probe list tool: e3
-s9 = fillet(s9, e3, 1)  # <- probe fillet tool: e3
-e4 = [s9.edges()[i] for i in [66, 60, 57, 53, 49, 45, 40, 37, 32, 28, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2]]  # <- probe list tool: e4
-s9 = translate([-.01,0,0.01],fillet(s9, e4, 1))  # <- probe fillet tool: e4)
-s10=union([s3,s6,c1,c2,s9])
-c3=swp(translate([0,0,-0.5],linear_extrude(circle(45/2),21)))
-c4=translate([-50.5,0,50],rot('y90',c3))
-s11=difference(s10,c3,c4)
-s12=swp(translate([-55,0,-10],o_solid([0,1,0],square(60),2,-1)))
-s13=difference(s11,s12)
-s14=swp(translate([0,0,.5],linear_extrude(sec7_3d,-21)))
-s15=difference(s13,s14)
-
-e5 = [s15.edges()[i] for i in [339, 650, 651, 652, 653, 654, 341, 290, 618, 619, 620, 621, 622, 292, 412, 614, 715, 714, 713, 626, 409, 399, 646, 712, 711, 710, 658, 396, 353, 670, 675, 676, 677, 678, 367, 695, 696, 697, 698, 699, 369, 719, 721, 723, 726, 727, 682, 433, 439, 693, 732, 733, 738, 741, 755, 594, 822, 593, 599, 596, 611, 610, 820, 583, 582, 771, 772, 773, 763, 764, 758, 759, 876, 878, 879, 728, 731]]  # <- probe list tool: e5
-s15=round_creases(s15,e5,0.7)
-show(s15)
-
-
+e6 = [s12.edges()[i] for i in [280, 276]]  # <- probe list tool: e6
+s12 = fillet(s12, e6, 0.8)  # <- probe fillet tool: e6
+e7 = [s12.edges()[i] for i in [267, 304]]  # <- probe list tool: e7
+s12 = fillet(s12, e7, 0.8)  # <- probe fillet tool: e7
+e8 = [s12.edges()[i] for i in [70, 82]]  # <- probe list tool: e8
+s12 = fillet(s12, e8, 0.8)  # <- probe fillet tool: e8
+e9 = [s12.edges()[i] for i in [175, 215]]  # <- probe list tool: e9
+s12 = fillet_variable(s12, e9, 0.8)  # <- probe fillet tool: e9
+s13=translate([0,0,0.5],swp(extrude_on_plane(c1,c1_plane,-22)))
+s14=translate([-0.5,0,50],swp(extrude_on_plane(c2,c2_plane,-22)))
+s15=translate([0,0,0.5],swp(extrude_on_plane(c3,c3_plane,-22)))
+pl1=swp_surf(plane_from_equation([0,-1,0,0]))
+s16=surface_line_vector(sq1_3d,[0,-1,0],1)
+s17=difference(s12,s13,s14,s15,s16)
+show(s17)
 
 
