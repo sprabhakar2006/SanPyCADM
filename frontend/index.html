@@ -2153,6 +2153,17 @@ document.getElementById('btn-replace-all').addEventListener('click', () => {
   cm.focus();
   cm.execCommand('replaceAll');
 });
+// On macOS, an Escape the page doesn't mark as handled goes on to the app
+// window, which takes it as "leave full screen" and shrinks the window.
+// Escape is only ever used inside the app (closing panels, menus, the
+// find bar), so mark it handled. Outside the editor this runs in the
+// capture phase, so it also covers fields that stop the event bubbling.
+// Inside the editor it waits for the bubble phase, because CodeMirror
+// ignores keys whose default is already prevented.
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !(e.target && e.target.closest && e.target.closest('.CodeMirror'))) e.preventDefault();
+}, true);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); });
 // Escape should always dismiss the find/replace bar -- but CodeMirror's
 // search addon only wires that up for the plain search-text bar. Once
 // Replace has moved on to its per-match confirm step (the "Replace? Yes

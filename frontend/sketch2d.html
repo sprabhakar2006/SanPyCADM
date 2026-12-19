@@ -3183,10 +3183,10 @@
   function refreshLineEntry() {
     if (tool !== 'line') return;
     showEntry(`
-      <div class="row"><label>X <input type="text" inputmode="decimal" id="ln-x" step="any" placeholder="x"></label>
-        <label>Y <input type="text" inputmode="decimal" id="ln-y" step="any" placeholder="y"></label></div>
-      <div class="row"><label>Length <input type="text" inputmode="decimal" id="ln-len" step="any" placeholder="e.g. 20"></label></div>
-      <div class="row"><label>Angle&deg; <input type="text" inputmode="decimal" id="ln-ang" step="any" placeholder="0=+X, CCW"></label></div>
+      <div class="row"><label>X <input type="text" inputmode="decimal" id="ln-x" autocomplete="off" autocorrect="off" spellcheck="false" step="any" placeholder="x"></label>
+        <label>Y <input type="text" inputmode="decimal" id="ln-y" autocomplete="off" autocorrect="off" spellcheck="false" step="any" placeholder="y"></label></div>
+      <div class="row"><label>Length <input type="text" inputmode="decimal" id="ln-len" autocomplete="off" autocorrect="off" spellcheck="false" step="any" placeholder="e.g. 20"></label></div>
+      <div class="row"><label>Angle&deg; <input type="text" inputmode="decimal" id="ln-ang" autocomplete="off" autocorrect="off" spellcheck="false" step="any" placeholder="0=+X, CCW"></label></div>
       <div class="row" style="color:var(--muted);font-size:11px;max-width:210px;">First point: X/Y = where the line starts. After that X/Y are moves from the last point: X+Y = move that far across and up; X or Y + Angle = run along the angle until it has moved that much; Length + Angle = that far.</div>
       <div class="row"><button id="ln-add" class="primary-action">Add point</button></div>
     `, null);
@@ -3231,7 +3231,13 @@
         chain.points.push(p);
         added = true;
       }
-      if (added) { pushHistory(); refreshSidebar(); draw(); refreshLineEntry(); }
+      if (added) {
+        // Empty the fields first, in place. Rebuilding the box below also
+        // gives fresh empty fields on Windows, but on macOS (WebKit) the old
+        // values were left behind, so clear them here before anything else.
+        for (const id of ['ln-x', 'ln-y', 'ln-len', 'ln-ang']) { const el = document.getElementById(id); if (el) el.value = ''; }
+        pushHistory(); refreshSidebar(); draw(); refreshLineEntry();
+      }
     };
   }
 
@@ -5798,6 +5804,12 @@
   }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // On macOS, an Escape the page doesn't mark as handled goes on to the
+  // app window, which takes it as "leave full screen" and shrinks the
+  // window. Every Escape is the sketcher's own (cancel / finish a shape),
+  // so mark it handled. Capture phase, so it runs even where a field's own
+  // handler stops the event from bubbling.
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.preventDefault(); }, true);
   window.addEventListener('keydown', (e) => {
     // Typing into any real text field must never fall through to the
     // single-letter tool shortcuts below -- e.g. typing "hide" into the
