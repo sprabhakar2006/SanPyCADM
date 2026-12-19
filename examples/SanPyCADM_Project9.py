@@ -1,44 +1,46 @@
-s1=sec1
+
 p1=rot('x90',path1)
-s2=sec2
 p2=rot('x90',path2)
-s3=sweep_sec2path(s1,p1)
-s4=sweep_sec2path(s2,p2)
-s5=swp([flip(s3[i])+s4[i] for i in range(len(s3))])
-s6=cylinder(r=55/2,h=20)
-s7=translate([-50,0,50],rot('y90',s6))
-p3=rot('x90',path3)
-p4=rot('x90',path4)
-s8=flip(sweep_sec2path(sec3,p3))
-s9=flip(sweep_sec2path(sec4,p4))
-s10=swp([flip(s8[i])+s9[i] for i in range(len(s8))])
-s11=swp(extrude_on_plane(sec5,sec5_plane,-20))
-s12=union([s5,s6,s7,s10,s11])
-e1 = [s12.edges()[i] for i in [235, 234, 90, 89]]  # <- probe list tool: e1
-s12 = fillet(s12, e1, 2)  # <- probe fillet tool: e1
-e2 = [s12.edges()[i] for i in [23, 26]]  # <- probe list tool: e2
-s12 = fillet(s12, e2, 2)  # <- probe fillet tool: e2
-e3 = [s12.edges()[i] for i in [66, 67, 58, 37, 31, 25, 42, 56, 62, 23, 139, 173, 176, 167, 143, 135, 141, 171]]  # <- probe list tool: e3
-s12 = fillet(s12, e3, 2)  # <- probe fillet tool: e3
-e4 = [s12.edges()[i] for i in [166, 221, 27, 66, 168, 218, 24, 76]]  # <- probe list tool: e4
-s12 = fillet_ball(s12, e4, 2)  # <- probe fillet tool: e4
-e5 = [s12.edges()[i] for i in [601, 600, 603, 615, 621, 617, 596, 606, 611, 616, 625, 631, 629, 626, 653, 654, 659, 657]]  # <- probe list tool: e5
-s12 = fillet_variable(s12, e5, 1.5)  # <- probe fillet tool: e5
-
-e6 = [s12.edges()[i] for i in [280, 276]]  # <- probe list tool: e6
-s12 = fillet(s12, e6, 0.8)  # <- probe fillet tool: e6
-e7 = [s12.edges()[i] for i in [267, 304]]  # <- probe list tool: e7
-s12 = fillet(s12, e7, 0.8)  # <- probe fillet tool: e7
-e8 = [s12.edges()[i] for i in [70, 82]]  # <- probe list tool: e8
-s12 = fillet(s12, e8, 0.8)  # <- probe fillet tool: e8
-e9 = [s12.edges()[i] for i in [175, 215]]  # <- probe list tool: e9
-s12 = fillet_variable(s12, e9, 0.8)  # <- probe fillet tool: e9
-s13=translate([0,0,0.5],swp(extrude_on_plane(c1,c1_plane,-22)))
-s14=translate([-0.5,0,50],swp(extrude_on_plane(c2,c2_plane,-22)))
-s15=translate([0,0,0.5],swp(extrude_on_plane(c3,c3_plane,-22)))
+s1=swp(sweep_sec2path(sec1,p1))
+s2=swp(sweep_sec2path(sec2,p2))
+s3=swp(cylinder(r=55/2,h=20))
+s4=translate([-50,0,50],rot('y90',s3))
+s5=swp(extrude_on_plane(sec3,sec3_plane,-20))
+s6=union([s1,s2,s3,s4,s5])
+e1 = [s6.edges()[i] for i in [53, 25, 38]]  # <- probe list tool: e1
+s6 = fillet(s6, e1, 15)  # <- probe fillet tool: e1
+e2 = [s6.edges()[i] for i in [170, 171]]  # <- probe list tool: e2
+s6 = fillet(s6, e2, 7)  # <- probe fillet tool: e2
+e3 = [s6.edges()[i] for i in [30, 22, 26, 18, 32, 34, 38]]  # <- probe list tool: e3
+s6 = fillet(s6, e3, 20)  # <- probe fillet tool: e3
+e4 = [s6.edges()[i] for i in [160, 156, 152, 161, 171, 167, 163]]  # <- probe list tool: e4
+s6 = fillet(s6, e4, 2)  # <- probe fillet tool: e4
+e5 = [s6.edges()[i] for i in [266, 265, 264, 268, 267]]  # <- probe list tool: e5
+s6 = fillet(s6, e5, 4)  # <- probe fillet tool: e5
+e6 = [s6.edges()[i] for i in [71, 197, 182, 63, 253, 278, 261, 267, 281, 274, 251,258, 265, 272, 216, 223, 214, 220, 241, 232, 228, 226]]  # <- probe list tool: e6
+s6 = fillet(s6, e6, 2)  # <- probe fillet tool: e6
+e7 = [s6.edges()[i] for i in [267, 239, 232, 234, 236, 261, 264, 187, 173, 165, 153, 155, 158, 161, 175, 181, 184, 259]]  # <- probe list tool: e7
+s6 = fillet_variable(s6, e7, 2)  # <- probe fillet tool: e7
+e8 = [s6.edges()[i] for i in [90]]  # <- probe list tool: e8
+s6 = fillet(s6, e8, 2)  # <- probe fillet tool: e8
+e9 = [s6.edges()[i] for i in [88]]  # <- probe list tool: e9
+s6 = fillet(s6, e9, 2)  # <- probe fillet tool: e9
+e10 = [s6.edges()[i] for i in [422, 153]]  # <- probe list tool: e10
+s6 = fillet(s6, e10, 2)  # <- probe fillet tool: e10
+e11 = [s6.edges()[i] for i in [110, 44]]  # <- probe list tool: e11
+s6 = fillet(s6, e11, 2)  # <- probe fillet tool: e11
+e12 = [s6.edges()[i] for i in [141, 201]]  # <- probe list tool: e12
+s6 = fillet_ball(s6, e12, 2)  # <- probe fillet tool: e12
+e13 = [s6.edges()[i] for i in [268, 321]]  # <- probe list tool: e13
+s6 = fillet_ball(s6, e13, 2)  # <- probe fillet tool: e13
+e14 = [s6.edges()[i] for i in [545, 539, 678, 674]]  # <- probe list tool: e14
+s6 = fillet_variable(s6, e14, 0.8)  # <- probe fillet tool: e14
+e15 = [s6.edges()[i] for i in [22, 10, 112, 75]]  # <- probe list tool: e15
+s6 = fillet_ball(s6, e15, 0.65)  # <- probe variable fillet: e15
+s7=extrude_on_plane(c1,c1_plane,-22)
+s8=translate([0,0,50],extrude_on_plane(c2,c2_plane,-22))
+s9=extrude_on_plane(c3,c3_plane,-22)
 pl1=swp_surf(plane_from_equation([0,-1,0,0]))
-s16=surface_line_vector(sq1_3d,[0,-1,0],1)
-s17=difference(s12,s13,s14,s15,s16)
-show(s17)
-
-
+s10=swp(surface_line_vector(sq1_3d,[0,-1,0],1))
+s11=difference(s6,s7,s8,s9,s10)
+show(s11)
