@@ -358,6 +358,16 @@
     position: absolute; bottom: 10px; left: 12px; color: #7a7d85; font-size: 11px;
     background: rgba(255,255,255,0.75); padding: 4px 8px; border-radius: 6px; pointer-events: none;
   }
+  #face-info {
+    position: absolute; bottom: 38px; left: 12px; font-size: 11px; display: none;
+    background: var(--hint-bg, rgba(255,255,255,0.75)); color: var(--hint-fg, #555);
+    padding: 4px 8px; border-radius: 6px; pointer-events: none; font-family: ui-monospace, Consolas, monospace;
+  }
+  #face-info .fi-pre, #face-info .fi-sel {
+    display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px;
+  }
+  #face-info .fi-pre { background: #6fd6ff; }
+  #face-info .fi-sel { background: #1e6fe0; }
   #render-spinner {
     position: absolute; top: 12px; right: 14px; font-size: 12px; color: #555;
     background: rgba(255,255,255,0.85); padding: 5px 10px; border-radius: 6px;
@@ -4097,7 +4107,7 @@ function showMeshes(meshes, partingLines) {
     const explicitAlpha = m.alpha !== undefined && Math.abs(m.alpha - 1.0) > 1e-6;
     const alpha = explicitAlpha ? m.alpha : (isOpenSurface ? 0.6 : (m.alpha !== undefined ? m.alpha : 1.0));
     const mat = new THREE.MeshStandardMaterial({
-      color: rgbToHex(m.color || [0.85, 0.68, 0.15]),
+      color: rgbToHex(m.color || [0.62, 0.66, 0.71]),
       transparent: alpha < 0.999,
       opacity: alpha,
       side: THREE.DoubleSide,
@@ -4112,7 +4122,7 @@ function showMeshes(meshes, partingLines) {
       // its own comment), which keeps that highlight actually visible
       // and sweeping as you rotate, rather than parked wherever the
       // fixed world lights happen to point.
-      roughness: 0.4,
+      roughness: 0.48,  // 0.4 left a white glare on the light steel-grey default colour
       metalness: 0.08,
       flatShading: !!m.user_mesh,
       // Push filled faces slightly back in depth so coincident/overlapping
@@ -4123,6 +4133,7 @@ function showMeshes(meshes, partingLines) {
     });
     const mesh = new THREE.Mesh(geo, mat);
     attachOpColors(mesh, m);
+    attachFaceRuns(mesh, m);
     // Python-mode only: sol1[i][j]-style labels for this mesh's
     // vertices, parallel to `verts` (one entry per vertex, or the whole
     // thing absent/null when the backend couldn't establish a 1:1
@@ -4170,6 +4181,7 @@ function showMeshes(meshes, partingLines) {
   updateSceneRadius();
   addPartingLines(partingLines);
   applyOpColors();
+  restoreFaceSelection();
   if (!hasFittedCameraOnce) {
     fitCameraToScene();
     hasFittedCameraOnce = true;
@@ -4223,7 +4235,7 @@ function opInfo(name) {
 // machined() -- one colour, changeable from the legend, remembered.
 const machinedToggle = document.getElementById('machined-toggle');
 const MACHINED_LABEL = 'Machined';
-let machinedColor = '#c0c7d1';
+let machinedColor = '#c98653';   // copper: the old #c0c7d1 grey is lost on the steel-grey default
 try {
   machinedToggle.checked = localStorage.getItem('sp-machined') === '1';
   machinedColor = localStorage.getItem('sp-machined-color') || machinedColor;
@@ -4741,6 +4753,350 @@ document.getElementById('measure-mode').addEventListener('change', (e) => {
     prevEdgesCheckedBeforeMeasure = null;
   }
   updateMeasurePanel();
+});
+
+// ---------------------------------------------------------------------
+// Face highlighting, like FreeCAD: the face under the mouse is shown in
+// the preselection colour, a clicked face stays in the selection colour
+// until another face is clicked, empty space is clicked or Esc is
+// pressed. The backend (python_eval.py's _face_tri_runs) sends, per
+// shape, [first triangle, count, index in shape.faces()] runs, so the
+// face under the mouse is found here from the raycast's triangle with
+// no request to the backend, and its number is the one the probe tools
+// use. Each highlight is an overlay mesh that shares the shape's own
+// vertex buffers and draws only that face's triangles (geometry groups),
+// so hovering uploads nothing to the GPU. Display only.
+// ---------------------------------------------------------------------
+// commercial-CAD style against the steel-grey default shape colour:
+// a soft cyan for the face under the mouse, a strong blue once clicked
+const FACE_PRESELECT_COLOR = 0x6fd6ff;
+const FACE_SELECT_COLOR = 0x1e6fe0;
+const faceRaycaster = new THREE.Raycaster();
+const faceInfo = document.createElement('div');
+faceInfo.id = 'face-info';
+document.getElementById('viewer-pane').appendChild(faceInfo);
+let faceHover = null;     // { mesh, face, overlay }
+let faceSelected = null;  // { mesh, face, overlay, meshPos, sourceVar }
+
+function attachFaceRuns(mesh, m) {
+  const runs = m.face_runs;
+  if (!Array.isArray(runs) || !runs.length) return;
+  const starts = new Int32Array(runs.length);
+  const byFace = new Map();
+  for (let i = 0; i < runs.length; i++) {
+    starts[i] = runs[i][0];
+    const f = runs[i][2];
+    if (!byFace.has(f)) byFace.set(f, []);
+    byFace.get(f).push(i);
+  }
+  mesh.userData.faceRuns = runs;
+  mesh.userData.faceRunStarts = starts;
+  mesh.userData.faceRunsByFace = byFace;
+}
+
+// Face number (index in shape.faces()) of triangle `tri`, or -1.
+function faceOfTriangle(mesh, tri) {
+  const starts = mesh.userData.faceRunStarts;
+  if (!starts || tri == null) return -1;
+  let lo = 0, hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= tri) lo = mid; else hi = mid - 1;
+  }
+  const r = mesh.userData.faceRuns[lo];
+  return tri < r[0] + r[1] ? r[2] : -1;
+}
+
+function makeFaceOverlay(mesh, face, color, order) {
+  const src = mesh.geometry;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', src.getAttribute('position'));
+  if (src.getAttribute('normal')) geo.setAttribute('normal', src.getAttribute('normal'));
+  geo.setIndex(src.getIndex());
+  for (const i of mesh.userData.faceRunsByFace.get(face) || []) {
+    const r = mesh.userData.faceRuns[i];
+    geo.addGroup(3 * r[0], 3 * r[1], 0);
+  }
+  geo.boundingSphere = src.boundingSphere;
+  geo.boundingBox = src.boundingBox;
+  const base = mesh.material;
+  const mat = new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: 0.35,
+    roughness: 0.5, metalness: 0.0, side: THREE.DoubleSide,
+    flatShading: !!base.flatShading,
+    transparent: !!base.transparent, opacity: base.transparent ? Math.max(base.opacity, 0.75) : 1,
+    // in front of the shape (which is pushed back by 1), behind the edge lines
+    polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 0.5,
+  });
+  const ov = new THREE.Mesh(geo, [mat]);
+  ov.raycast = () => {};            // never picked by any tool
+  ov.renderOrder = order;
+  ov.userData.isFaceHighlight = true;
+  mesh.add(ov);
+  return ov;
+}
+
+function dropFaceOverlay(h) {
+  if (!h || !h.overlay) return;
+  if (h.overlay.parent) h.overlay.parent.remove(h.overlay);
+  h.overlay.geometry.dispose();      // only its own groups; buffers belong to the shape
+  h.overlay.material[0].dispose();
+  h.overlay = null;
+}
+
+function faceLabel(h) {
+  const v = h.mesh.userData.sourceVar;
+  return (v || 'shape') + '.faces()[' + h.face + ']';
+}
+
+function updateFaceInfo() {
+  const parts = [];
+  if (faceHover) parts.push('<span class="fi-pre"></span>' + faceLabel(faceHover));
+  if (faceSelected) parts.push('<span class="fi-sel"></span>' + faceLabel(faceSelected));
+  faceInfo.innerHTML = parts.join('&nbsp;&nbsp;&nbsp;');
+  faceInfo.style.display = parts.length ? 'block' : 'none';
+}
+
+function setFaceHover(mesh, face) {
+  if (faceHover && faceHover.mesh === mesh && faceHover.face === face) return;
+  dropFaceOverlay(faceHover);
+  faceHover = null;
+  // the selected face keeps the selection colour under the mouse
+  const isSel = faceSelected && faceSelected.mesh === mesh && faceSelected.face === face;
+  if (mesh && face >= 0) {
+    faceHover = { mesh, face, overlay: isSel ? null : makeFaceOverlay(mesh, face, FACE_PRESELECT_COLOR, 2) };
+  }
+  updateFaceInfo();
+}
+
+function setFaceSelected(mesh, face) {
+  dropFaceOverlay(faceSelected);
+  faceSelected = null;
+  if (mesh && face >= 0) {
+    faceSelected = {
+      mesh, face, overlay: makeFaceOverlay(mesh, face, FACE_SELECT_COLOR, 1),
+      meshPos: meshGroup.children.filter((c) => c.userData && c.userData.faceRuns).indexOf(mesh),
+      sourceVar: mesh.userData.sourceVar || null,
+    };
+    if (faceHover && faceHover.mesh === mesh && faceHover.face === face) dropFaceOverlay(faceHover);
+  }
+  updateFaceInfo();
+}
+
+// After a re-render the meshes are new: keep the same face selected on
+// the same shape (same place in the scene and same variable) if it
+// still has that face; drop the hover.
+function restoreFaceSelection() {
+  // build the hover trees now rather than on the first hover
+  setTimeout(() => {
+    for (const m of meshGroup.children) {
+      if (m.isMesh && m.userData.faceRuns) { try { meshTriBVH(m); } catch (e) { console.error('face BVH failed', e); } }
+    }
+  }, 200);
+  const old = faceSelected;
+  faceHover = null;           // its overlay went with the old mesh
+  faceSelected = null;
+  if (old) {
+    const meshes = meshGroup.children.filter((c) => c.userData && c.userData.faceRuns);
+    const m = meshes[old.meshPos];
+    if (m && (m.userData.sourceVar || null) === old.sourceVar && m.userData.faceRunsByFace.has(old.face)) {
+      setFaceSelected(m, old.face);
+      return;
+    }
+  }
+  updateFaceInfo();
+}
+
+// Face highlighting stays out of the way of the tools that pick other
+// things: Measure, 3D Dimension, Sketch on Face and Pick Edges.
+function faceHighlightAllowed() {
+  if (drawingTabOpen) return false;
+  if (typeof measureMode !== 'undefined' && measureMode !== 'off') return false;
+  if (typeof dim3dActive !== 'undefined' && dim3dActive) return false;
+  if (typeof sketchFaceActive !== 'undefined' && sketchFaceActive) return false;
+  if (typeof clickPickActive !== 'undefined' && clickPickActive && probeKind !== 'faces') return false;
+  return true;
+}
+
+// Hover has to stay smooth on big models: three.js's own raycast tests
+// every triangle (about 12 ms for the 300k triangles of car_seat), so
+// each shape gets a small bounding-volume tree over its triangles, built
+// once (just after a render, or on the first hover) and dropped with the
+// geometry. A ray then tests a few dozen triangles instead of all.
+const BVH_LEAF = 8;
+function buildTriBVH(geo) {
+  const pos = geo.getAttribute('position').array;
+  const ix = geo.getIndex().array;
+  const nT = ix.length / 3;
+  const cen = new Float32Array(nT * 3), tmin = new Float32Array(nT * 3), tmax = new Float32Array(nT * 3);
+  for (let t = 0; t < nT; t++) {
+    const a = 3 * ix[3 * t], b = 3 * ix[3 * t + 1], c = 3 * ix[3 * t + 2];
+    for (let k = 0; k < 3; k++) {
+      const p = pos[a + k], q = pos[b + k], r = pos[c + k];
+      tmin[3 * t + k] = Math.min(p, q, r);
+      tmax[3 * t + k] = Math.max(p, q, r);
+      cen[3 * t + k] = (p + q + r) / 3;
+    }
+  }
+  const order = new Uint32Array(nT);
+  for (let t = 0; t < nT; t++) order[t] = t;
+  const maxNodes = 2 * Math.ceil(nT / BVH_LEAF) * 2 + 2;
+  const box = new Float32Array(maxNodes * 6);
+  const left = new Int32Array(maxNodes);    // child index, or -1 for a leaf
+  const start = new Uint32Array(maxNodes), count = new Uint32Array(maxNodes);
+  let nNodes = 0;
+  const stack = [[0, nT, nNodes++]];
+  while (stack.length) {
+    const [s, e, nd] = stack.pop();
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    let cx0 = Infinity, cy0 = Infinity, cz0 = Infinity, cx1 = -Infinity, cy1 = -Infinity, cz1 = -Infinity;
+    for (let i = s; i < e; i++) {
+      const t = 3 * order[i];
+      if (tmin[t] < x0) x0 = tmin[t]; if (tmin[t + 1] < y0) y0 = tmin[t + 1]; if (tmin[t + 2] < z0) z0 = tmin[t + 2];
+      if (tmax[t] > x1) x1 = tmax[t]; if (tmax[t + 1] > y1) y1 = tmax[t + 1]; if (tmax[t + 2] > z1) z1 = tmax[t + 2];
+      if (cen[t] < cx0) cx0 = cen[t]; if (cen[t + 1] < cy0) cy0 = cen[t + 1]; if (cen[t + 2] < cz0) cz0 = cen[t + 2];
+      if (cen[t] > cx1) cx1 = cen[t]; if (cen[t + 1] > cy1) cy1 = cen[t + 1]; if (cen[t + 2] > cz1) cz1 = cen[t + 2];
+    }
+    box.set([x0, y0, z0, x1, y1, z1], 6 * nd);
+    start[nd] = s; count[nd] = e - s; left[nd] = -1;
+    if (e - s <= BVH_LEAF) continue;
+    // split at the middle of the longest side of the centroids' box
+    const ex = cx1 - cx0, ey = cy1 - cy0, ez = cz1 - cz0;
+    const ax = ex >= ey && ex >= ez ? 0 : (ey >= ez ? 1 : 2);
+    const mid = ax === 0 ? (cx0 + cx1) / 2 : ax === 1 ? (cy0 + cy1) / 2 : (cz0 + cz1) / 2;
+    let i = s, j = e - 1;
+    while (i <= j) {
+      if (cen[3 * order[i] + ax] < mid) i++;
+      else { const tmp = order[i]; order[i] = order[j]; order[j] = tmp; j--; }
+    }
+    let m = i;
+    if (m === s || m === e) m = (s + e) >> 1;   // all centroids on one spot
+    const l = nNodes; nNodes += 2;
+    left[nd] = l;
+    stack.push([s, m, l], [m, e, l + 1]);
+  }
+  return { pos, ix, order, box, left, start, count };
+}
+
+// Nearest triangle hit by `ray` (in the mesh's own coordinates), both
+// sides: { t, tri } or null.
+function rayBVH(bvh, ray) {
+  const ox = ray.origin.x, oy = ray.origin.y, oz = ray.origin.z;
+  const dx = ray.direction.x, dy = ray.direction.y, dz = ray.direction.z;
+  const ix_ = 1 / dx, iy_ = 1 / dy, iz_ = 1 / dz;
+  const { pos, ix, order, box, left, start, count } = bvh;
+  let best = Infinity, bestTri = -1;
+  const stack = [0];
+  while (stack.length) {
+    const nd = stack.pop();
+    const o = 6 * nd;
+    let t1 = (box[o] - ox) * ix_, t2 = (box[o + 3] - ox) * ix_;
+    let lo = Math.min(t1, t2), hi = Math.max(t1, t2);
+    t1 = (box[o + 1] - oy) * iy_; t2 = (box[o + 4] - oy) * iy_;
+    lo = Math.max(lo, Math.min(t1, t2)); hi = Math.min(hi, Math.max(t1, t2));
+    t1 = (box[o + 2] - oz) * iz_; t2 = (box[o + 5] - oz) * iz_;
+    lo = Math.max(lo, Math.min(t1, t2)); hi = Math.min(hi, Math.max(t1, t2));
+    if (!(hi >= Math.max(lo, 0)) || lo > best) continue;   // NaN-safe miss
+    if (left[nd] >= 0) { stack.push(left[nd], left[nd] + 1); continue; }
+    for (let k = start[nd], ke = start[nd] + count[nd]; k < ke; k++) {
+      const tri = order[k];
+      const a = 3 * ix[3 * tri], b = 3 * ix[3 * tri + 1], c = 3 * ix[3 * tri + 2];
+      // Moller-Trumbore
+      const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
+      const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
+      const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (det > -1e-14 && det < 1e-14) continue;
+      const inv = 1 / det;
+      const sx = ox - pos[a], sy = oy - pos[a + 1], sz = oz - pos[a + 2];
+      const u = (sx * px + sy * py + sz * pz) * inv;
+      if (u < 0 || u > 1) continue;
+      const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+      const v = (dx * qx + dy * qy + dz * qz) * inv;
+      if (v < 0 || u + v > 1) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+      if (t > 0 && t < best) { best = t; bestTri = tri; }
+    }
+  }
+  return bestTri >= 0 ? { t: best, tri: bestTri } : null;
+}
+
+function meshTriBVH(mesh) {
+  const geo = mesh.geometry;
+  if (!geo.getIndex()) return null;
+  if (geo.userData.triBVH && geo.userData.triBVHPos === geo.getAttribute('position').array) return geo.userData.triBVH;
+  geo.userData.triBVH = buildTriBVH(geo);
+  geo.userData.triBVHPos = geo.getAttribute('position').array;
+  return geo.userData.triBVH;
+}
+
+const _bvhInv = new THREE.Matrix4(), _bvhRay = new THREE.Ray(), _bvhPt = new THREE.Vector3();
+
+function faceUnderPointer(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1);
+  faceRaycaster.setFromCamera(ndc, camera);
+  const ray = faceRaycaster.ray;
+  let mesh = null, tri = -1, bestD = Infinity;
+  for (const m of meshGroup.children) {
+    if (!m.isMesh || !m.visible || m.userData.isPartingLine) continue;
+    const bvh = meshTriBVH(m);
+    if (!bvh) continue;
+    _bvhInv.copy(m.matrixWorld).invert();
+    _bvhRay.copy(ray).applyMatrix4(_bvhInv);
+    const h = rayBVH(bvh, _bvhRay);
+    if (!h) continue;
+    _bvhPt.copy(_bvhRay.direction).multiplyScalar(h.t).add(_bvhRay.origin).applyMatrix4(m.matrixWorld);
+    const d = _bvhPt.distanceTo(ray.origin);
+    if (d < bestD) { bestD = d; mesh = m; tri = h.tri; }
+  }
+  if (!mesh || !mesh.userData.faceRuns) return null;   // nothing hit, or the nearest shape has no face data
+  const face = faceOfTriangle(mesh, tri);
+  return face >= 0 ? { mesh, face } : null;
+}
+
+// Hover: at most one raycast per animation frame, none while a mouse
+// button is held (orbit/pan) or the pointer has left the view.
+let faceHoverPending = null, faceHoverQueued = false;
+function runFaceHover() {
+  faceHoverQueued = false;
+  const p = faceHoverPending;
+  faceHoverPending = null;
+  if (!p || p.buttons !== 0 || !faceHighlightAllowed()) { setFaceHover(null, -1); return; }
+  const h = faceUnderPointer(p.x, p.y);
+  setFaceHover(h ? h.mesh : null, h ? h.face : -1);
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  faceHoverPending = { x: e.clientX, y: e.clientY, buttons: e.buttons };
+  if (!faceHoverQueued) { faceHoverQueued = true; requestAnimationFrame(runFaceHover); }
+});
+renderer.domElement.addEventListener('pointerleave', () => {
+  faceHoverPending = null;
+  setFaceHover(null, -1);
+});
+
+let faceSelDown = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  faceSelDown = { x: e.clientX, y: e.clientY, button: e.button };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  const start = faceSelDown;
+  faceSelDown = null;
+  if (!start || start.button !== 0) return;
+  if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // a drag/orbit
+  if (!faceHighlightAllowed()) return;
+  const h = faceUnderPointer(e.clientX, e.clientY);
+  setFaceSelected(h ? h.mesh : null, h ? h.face : -1);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !faceSelected) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('.CodeMirror, input, textarea, select')) return;
+  e.preventDefault();   // macOS: an Escape left alone exits full screen
+  setFaceSelected(null, -1);
 });
 
 // Click-to-pick, distinguished from an orbit-drag by how far the
