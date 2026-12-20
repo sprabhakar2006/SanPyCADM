@@ -65,6 +65,10 @@
      control's box below what its own contents need */
   #topbar > * { flex-shrink: 0; }
   #topbar .title { font-weight: 600; font-size: 14px; color: var(--accent); margin-right: 8px; white-space: nowrap; }
+  /* name of the script that's open (see updateFileNameDisplay()) */
+  #topbar #file-name { font-size: 13px; color: var(--text); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: -10px; margin-right: 8px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel-bg-2); }
+  #topbar #file-name.untitled { font-style: italic; opacity: 0.75; }
+  #topbar #file-name .dirty { color: var(--accent); font-weight: 700; margin-left: 2px; }
   #topbar select, #topbar button, #topbar input[type=range] { font-size: 13px; }
   button {
     background: var(--panel-bg-2); color: var(--text); border: 1px solid var(--border);
@@ -1039,6 +1043,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
 <div id="app">
   <div id="topbar">
     <div class="title"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg> SanPyCADM</div>
+    <div id="file-name" class="untitled" title="The script open in the editor">untitled</div>
     <div class="tb-group g-mode">
       <span id="mode-badge" class="badge" title="This app only ever builds real build123d/OCCT B-rep solids -- there is no mesh/OpenSCAD-DSL mode here">B-rep</span>
       <div id="display-settings-menu">
@@ -1711,6 +1716,10 @@ let savedScript = DEFAULT_PYTHON_SCRIPT;
 // Desktop-app-only (see saveScript()/openScript() below): a plain browser
 // tab has no filesystem access to remember a real path against.
 let savedPath = null;
+// Name shown in the top bar and window title (see updateFileNameDisplay()):
+// the open/saved file's base name, or null for "untitled" (a new script
+// or a loaded example, neither of which has a file of its own yet).
+let currentFileName = null;
 
 const cm = CodeMirror.fromTextArea(document.getElementById('editor'), {
   mode: 'text/x-python',
@@ -1818,6 +1827,8 @@ window.cm = cm;
       // pollForPendingImport() below, which both depend on this being
       // accurate.
       savedScript = d.code;
+      savedPath = null; currentFileName = null; // an import has no file of its own yet
+      updateFileNameDisplay();
       lastPendingImportGeneration = d.generation || 0;
       logLine('Imported a shape from SanPyCAD -- ready to keep editing as real B-rep geometry.', 'info');
       renderScene();
@@ -1850,6 +1861,8 @@ async function fetchAndApplyPendingImport() {
     if (d && d.code) {
       cm.setValue(d.code);
       savedScript = d.code; // freshly-loaded state, not an unsaved edit -- see the bootstrap comment above
+      savedPath = null; currentFileName = null; // an import has no file of its own yet
+      updateFileNameDisplay();
       lastPendingImportGeneration = d.generation || lastPendingImportGeneration;
       logLine('Imported a shape from SanPyCAD -- ready to keep editing as real B-rep geometry.', 'info');
       renderScene();
@@ -11709,6 +11722,8 @@ async function saveScript(forceDialog) {
       } else if (result && result.path) {
         savedPath = result.path;
         savedScript = code; // just saved -- this is now the "clean" baseline the dirty-check compares against
+        currentFileName = baseName(result.path);
+        updateFileNameDisplay();
         logLine('Saved to ' + result.path, 'info');
       }
       // result.canceled (user dismissed the save dialog): nothing to log.
@@ -11731,6 +11746,8 @@ async function saveScript(forceDialog) {
   a.remove();
   URL.revokeObjectURL(url);
   savedScript = code;
+  if (!currentFileName) currentFileName = filename;
+  updateFileNameDisplay();
   logLine('Downloaded ' + filename, 'info');
 }
 btnSave.addEventListener('click', () => saveScript(false));
@@ -11750,7 +11767,10 @@ btnSaveAs.addEventListener('click', () => saveScript(true));
 // reopened.
 async function loadScriptInto(code, path, sketchData) {
   savedScript = code;
-  if (path) savedPath = path;
+  // No path = a loaded example: forget the previous file's path too, so
+  // Save asks where to put it instead of overwriting the last file opened.
+  savedPath = path || null;
+  currentFileName = path ? baseName(path) : null;
   let sessions = {};
   if (sketchData) {
     try { sessions = JSON.parse(sketchData) || {}; } catch (e) { /* corrupt sidecar -- just skip restoring it */ }
@@ -11767,9 +11787,44 @@ async function loadScriptInto(code, path, sketchData) {
   // the panel shows next is always THIS file's sketch, never a stale one.
   if (sketch2dLoaded) pushSketchSessionsIntoPanel();
   cm.setValue(code);
+  updateFileNameDisplay();
   clearErrorLine();
   renderScene();
 }
+
+function baseName(path) {
+  return String(path).split(/[\\/]/).pop();
+}
+// Shows which script is open, in the top bar and the window title, with a
+// dot when the editor differs from what was last opened/saved.
+let lastWindowTitle = null;
+function updateFileNameDisplay() {
+  const el = document.getElementById('file-name');
+  const name = currentFileName || 'untitled';
+  const dirty = cm.getValue() !== savedScript;
+  el.textContent = name;
+  el.classList.toggle('untitled', !currentFileName);
+  if (dirty) {
+    const dot = document.createElement('span');
+    dot.className = 'dirty';
+    dot.textContent = '\u25CF';
+    dot.title = 'Unsaved changes';
+    el.appendChild(dot);
+  }
+  el.title = (savedPath || name) + (dirty ? ' (unsaved changes)' : '');
+  const title = (dirty ? '\u25CF ' : '') + name + ' - SanPyCADM';
+  if (title === lastWindowTitle) return;
+  lastWindowTitle = title;
+  document.title = title;
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.set_title) {
+    window.pywebview.api.set_title(title).catch(() => {});
+  }
+}
+cm.on('change', updateFileNameDisplay);
+updateFileNameDisplay();
+// pywebview's js_api can arrive after this script runs -- push the title
+// again once it's ready so the native title bar isn't left as plain "SanPyCADM".
+window.addEventListener('pywebviewready', () => { lastWindowTitle = null; updateFileNameDisplay(); });
 
 btnOpen.addEventListener('click', async () => {
   if (window.pywebview && window.pywebview.api && window.pywebview.api.open_script) {
