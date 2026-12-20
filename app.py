@@ -315,6 +315,17 @@ class Api:
             traceback.print_exc()
             return {"error": str(e)}
 
+    def set_title(self, title):
+        """Set the native window's title bar text. The frontend calls this
+        whenever the open script's name or unsaved state changes (see
+        updateFileNameDisplay() in index.html), because pywebview doesn't
+        copy document.title to the window title by itself."""
+        try:
+            webview.windows[0].set_title(str(title))
+        except Exception:
+            pass  # cosmetic only -- never break the app over a title
+        return True
+
     def open_script(self):
         try:
             window = webview.windows[0]
