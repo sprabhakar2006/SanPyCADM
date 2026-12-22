@@ -79,11 +79,12 @@ SanPyCADM never switches to a mesh behind your back: shapes stay exact B-rep unl
 
 ## Examples and video tutorials
 
-The **Examples** dropdown in the toolbar loads **42 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
+The **Examples** dropdown in the toolbar loads **43 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
 
 | Example | What it shows |
 |---|---|
 | `drill` | A twisted drill bit from `p_line3d(helix(...))` |
+| `3d_knot` | A closed 3D knot: a `helix()` wave wrapped around a circle with `extrude_wave2path()`, drawn as a round tube with `p_line3d(path, d, 1)` |
 | `cup` | A turned cup: `prism()`, `split()` and offset lines |
 | `hollow_cylinder_with_star` | `solid_line_vector()` extrusions, plane cuts and a star cut-out |
 | `split_demo` | Cutting a solid with `split(..., keep="top")` |
