@@ -1,0 +1,10 @@
+# Hinge base leaf (part of hinge_assembly.py)
+# plate in x 2..30, knuckles round the y axis at both ends, pin hole r 2.05
+plate = translate([2, 0, -1.5], cube([28, 40, 3]))
+k1 = rotate([-90, 0, 0], cylinder(r=4, h=12))
+k2 = translate([0, 28, 0], rotate([-90, 0, 0], cylinder(r=4, h=12)))
+base = union(swp(plate), swp(k1), swp(k2))
+gap = translate([0, 12, 0], rotate([-90, 0, 0], cylinder(r=4.5, h=16)))
+hole = translate([0, -1, 0], rotate([-90, 0, 0], cylinder(r=2.05, h=42)))
+base = difference(base, swp(gap), swp(hole))
+show(base)

@@ -52,7 +52,7 @@ show(difference(a, b))
 
 Both shapes are exact B-rep solids, so you can now click **Pick Edges/Faces**, select the edges of the hole and fillet them.
 
-Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 33, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
+Now a real part. Choose **SanPyCADM Project5** from the **Examples** dropdown (one of 42, see [Examples](#examples-and-video-tutorials)): a multi-part housing built from sketched profiles, swept and extruded bodies, bolt holes and bosses, then finished with `fillet()` and offset fillets. Each stage is a few lines of script:
 
 ```python
 s9  = difference(union([swp(s6), swp(s7)]), swp(s8), swp(c1))   # body with cut-outs
@@ -79,7 +79,7 @@ SanPyCADM never switches to a mesh behind your back: shapes stay exact B-rep unl
 
 ## Examples and video tutorials
 
-The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
+The **Examples** dropdown in the toolbar loads **42 ready-made models**. Most come with the 2D sketches they were built from, so you can render one and then read how it was built:
 
 | Example | What it shows |
 |---|---|
@@ -114,6 +114,12 @@ The **Examples** dropdown in the toolbar loads **33 ready-made models**. Most co
 | `angle_bracket` | A 120-degree angle bracket with a rib, a slot and counterbored holes, from a drawing |
 | `pipe_clamp` | A split pipe clamp with a bolted lug and a chamfered front, built from exact cylinders so the fillets hold |
 | `gear_shaft` | A gear shaft: a turned shaft with a square end, an 18-tooth gear from a sketch with chamfered tooth ends, and centre holes in both ends |
+| `cubes_rounded` | Four cubes joined with `union()` and every edge rounded; a small model for trying the feature tree |
+| `hinge_assembly` | A hinge assembled from `hinge_base`, `hinge_leaf` and a pin, with an angle slider that opens it |
+| `asm_table` | An assembly placed with plain positions: one leg used four times |
+| `asm_linear_stage` | An assembly with a sliding joint |
+| `asm_wheel_axle` | A wheel turning on an axle |
+| `asm_bolted_plate` | A plate bolted down with two copies of the `bolt` example |
 | `tap` | A threaded tap: `helix()` + `sweep_sec2path()` cutter, fast mesh boolean with `as_mesh()` |
 | `brep_tap` | The same tap as an exact B-rep |
 
@@ -221,6 +227,26 @@ s10 = fillet_ball(s10, e4, 1)
 ### Solids from any sketches: loft_sections
 `loft_sections(sec1, sec2_3d, ...)` makes a solid through two or more closed outlines straight from the 2D Sketch, whatever number of points each has, wherever each starts and whichever way it runs. The outlines are matched by shape, so a corner stays a corner and a round stays round. `swp([sec1, sec2_3d])` uses it by itself when the sections have different numbers of points; `smooth=True` gives one smooth surface through three or more sections.
 
+### Feature tree
+**Tree** in the toolbar lists the script as modelling steps. Click a step to go to its line, type a new number (a fillet radius, an extrude height) to change it in the script and re-render, show the model as it was at that step, or switch the step off and on. The script stays the only copy of the model: the tree just reads and edits it. In the 2D sketcher, **Properties > Shape dimensions** lists an outline's side lengths and fillet radii so you can change them after drawing. See the [feature tree and sketch editing guide](docs/feature_tree_and_sketch_editing_guide.pdf).
+
+### Draft and holes
+`draft(solid, faces, angle)` tilts walls so a part can leave its mould; `pull=` sets the direction and `neutral=` the height that keeps its size. `hole(solid, points, size="M6")` drills holes straight into a face, by diameter or ISO metric size (M1.6 to M24), through or blind, with an optional counterbore, countersink or cut thread. See the [draft and hole guide](docs/draft_and_hole_guide.pdf).
+
+### Assemblies
+```python
+base = part("hinge_base.py", material="steel")
+leaf = part("hinge_leaf.py", material="aluminium")
+pin = part(rotate([-90, 0, 0], cylinder(r=2, h=40)), material="brass")
+a = param("hinge angle", 40, 0, 180)                          # a slider in the viewer
+joint("fixed", pin.edges()[2], base.edges()[4])
+joint("revolute", leaf.faces()[5], pin.faces()[0], angle=a)
+asm = assembly(base, leaf, pin)
+show(asm)
+```
+
+`part()` takes another script or a solid, `joint()` lines up a face, edge or point of one part with another, and `param()` adds a slider that changes the number in the script. `interference(asm)` returns any clashes, `bom(asm)` prints a parts list with masses, and `export_step(asm, "x.step")` writes one STEP file with a named solid per part. Joints are applied in order, one after another; there is no simultaneous constraint solver. See the [assemblies guide](docs/assemblies_guide.pdf).
+
 ### Mould parting line
 `parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
 
@@ -305,6 +331,7 @@ The packaged app keeps its settings and log (`SanPyCADM.log`) in `~/Library/Appl
 
 ## Documentation
 
+- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 132 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
 - **Find function** palette in the app (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>), and `brep_function_reference_guide.pdf` in this repo
 - **[YouTube channel](https://www.youtube.com/@sanjeevprabhakar3837/videos)**: step-by-step modeling sessions; the finished models are in the [Examples](#examples-and-video-tutorials) dropdown
 - Hover the **build123d ready** badge in the status bar to see the build123d and OpenCASCADE versions
