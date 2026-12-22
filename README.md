@@ -331,6 +331,7 @@ The packaged app keeps its settings and log (`SanPyCADM.log`) in `~/Library/Appl
 
 ## Documentation
 
+- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 132 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
 - **Find function** palette in the app (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>), and `brep_function_reference_guide.pdf` in this repo
 - **[YouTube channel](https://www.youtube.com/@sanjeevprabhakar3837/videos)**: step-by-step modeling sessions; the finished models are in the [Examples](#examples-and-video-tutorials) dropdown
 - Hover the **build123d ready** badge in the status bar to see the build123d and OpenCASCADE versions
