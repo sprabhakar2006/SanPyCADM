@@ -25,7 +25,7 @@ IS_MAC = sys.platform == "darwin"
 
 PROTECTED_MODULES = [
     "brep", "drawing_layout", "geom_ops", "kernel_breadcrumb",
-    "kernel_manager", "kernel_process", "mesh_types", "ocad",
+    "kernel_manager", "kernel_process", "mesh_types", "ocad", "assembly",
     "python_eval", "server", "step_export",
 ]
 BACKEND_LOADED_FROM_DISK = PROTECTED_MODULES + [

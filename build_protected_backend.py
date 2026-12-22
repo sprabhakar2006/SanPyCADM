@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 SRC_DIR = HERE / "backend" / "_protected_src"
 OUT_DIR = HERE / "backend" / "_protected"
 MODULES = ["ocad", "geom_ops", "step_export", "brep", "drawing_layout", "kernel_breadcrumb",
-           "kernel_manager", "kernel_process", "mesh_types",
+           "kernel_manager", "kernel_process", "mesh_types", "assembly",
            "python_eval", "server"]
 
 sys.path.insert(0, str(HERE / "backend"))

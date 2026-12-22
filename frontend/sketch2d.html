@@ -674,6 +674,12 @@
   // fresh every render (see refreshProperties), so it never goes stale
   // after a Move/Rotate/Mirror changes the corner's actual coordinates.
   let selectedArcRef = null;
+  // shape dimensions state (see the shape dimensions block)
+  let shapeDimsClick = null;      // { entId, p } -- where the shape was clicked
+  let shapeDimsHover = null;      // { entId, segs: [[p,q], ...] } -- drawn highlighted
+  let shapeDimsKeepEnd = false;   // false: the edge's start stays put; true: its end does
+  const sessionPlanes = {};       // srcVar -> plane it was sketched on (or null)
+  let autoSendVar = null;         // set while an edit re-sends its variable
   // Screen-space bounding box of every dimension label / text entity's
   // rendered text, keyed by entity id -- recomputed fresh every draw()
   // call, then consulted on mousedown to hit-test "did they click the
@@ -2127,6 +2133,7 @@
       }
     }
 
+    drawShapeDimsHover();  // shape dimensions
     // in-progress chain
     if (chain.points.length) drawPolyline(chain.points, chain.closed, getCss('--entity-active'), 1.8, true);
 
@@ -3266,6 +3273,7 @@
       // specific fillet's radius if the click happened to be on one.
       selectedArcRef = (hit && hit.type === 'chain' && selected.size === 1 && selected.has(hit.id))
         ? detectArcRun(hit, nearestPointIndex(hit, worldRaw)) : null;
+      shapeDimsClick = (hit && hit.type === 'chain' && selected.size === 1 && selected.has(hit.id)) ? { entId: hit.id, p: worldRaw.slice() } : null;  // shape dimensions
       refreshSidebar(); draw();
       return;
     }
@@ -6138,6 +6146,376 @@
     select.addEventListener('change', () => moveEntitiesToLayer(ids, parseInt(select.value, 10)));
     return row;
   }
+  // >>> shape dimensions -------------------------------------------------
+  // Editable list of one outline's straight edges (L1, L2, ...) and fillets
+  // (R1, ...), shown in Properties for a selected chain. A length change
+  // STRETCHES the shape: everything beyond the edge's moving end (measured
+  // along the edge) shifts with it, so later edges and fillets keep their
+  // shape. A shape restored from a script's sketch remembers its variable
+  // (srcVar), and an edit re-sends that variable to the model.
+  // (its state lives next to selectedArcRef, near the top, as draw() runs early)
+
+  function analyzeChain(ent) {
+    const pts = ent.points; let n = pts.length;
+    const closed = !!ent.closed;
+    if (closed && n > 2 && Math.hypot(pts[0][0] - pts[n-1][0], pts[0][1] - pts[n-1][1]) < 1e-9) n -= 1;
+    if (n < 2) return [];
+    const nseg = closed ? n : n - 1;
+    const nx = (k) => (k + 1) % n;
+    // arcs: fillets (editable) and other arcs (shown only)
+    const fillets = findAllArcs(ent);
+    const arcs = fillets.map(a => ({ kind: 'fillet', arc: a, idxs: Array.from({ length: a.hi - a.lo + 1 }, (_, t) => a.lo + t), radius: a.radius }));
+    for (const la of findLooseArcs(ent, fillets)) arcs.push({ kind: 'arc', idxs: la.idxs, radius: la.radius, center: la.center });
+    const segArc = new Array(nseg).fill(-1);
+    arcs.forEach((a, ai) => { for (let t = 0; t + 1 < a.idxs.length; t++) if (nx(a.idxs[t]) === a.idxs[t + 1]) segArc[a.idxs[t]] = ai; });
+    const dir = (k) => { const a = pts[k], b = pts[nx(k)]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); return L < 1e-12 ? null : [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    // collinear allowing for the 5-decimal rounding of stored points: the
+    // shared point lies within ~1e-4 of the line through the outer two
+    const collinear = (k1, k2) => {
+      const d1 = dir(k1), d2 = dir(k2);
+      if (!d1 || !d2 || d1[0] * d2[0] + d1[1] * d2[1] <= 0) return false;
+      const p = pts[k1], q = pts[nx(k1)], r = pts[nx(k2)];
+      const L = Math.hypot(r[0] - p[0], r[1] - p[1]);
+      const dev = Math.abs((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / L;
+      return dev < 1e-4 + 1e-6 * L;
+    };
+    const sameRun = (k1, k2) => (segArc[k1] >= 0 ? segArc[k1] === segArc[k2] : segArc[k2] < 0 && collinear(k1, k2));
+    // start the walk where a new item begins (matters for closed outlines)
+    let start = 0;
+    if (closed) { for (let k = 0; k < nseg; k++) if (!sameRun((k - 1 + nseg) % nseg, k)) { start = k; break; } }
+    const items = [];
+    for (let t = 0; t < nseg; t++) {
+      const k = (start + t) % nseg;
+      const prev = items[items.length - 1];
+      if (t > 0 && prev && sameRun(prev.lastSeg, k)) { prev.lastSeg = k; prev.b = nx(k); prev.segs.push(k); continue; }
+      items.push({ kind: segArc[k] >= 0 ? arcs[segArc[k]].kind : 'line', arcRef: segArc[k] >= 0 ? arcs[segArc[k]] : null, a: k, b: nx(k), lastSeg: k, segs: [k] });
+    }
+    for (const it of items) {
+      if (it.kind === 'line') it.len = Math.hypot(pts[it.b][0] - pts[it.a][0], pts[it.b][1] - pts[it.a][1]);
+      else it.radius = it.arcRef.radius;
+    }
+    // a run of 3+ edges that each turn gently the same way is a sampled
+    // curve (spline, offset of an arc...), not separate straight edges
+    const turn = (i1, i2) => {
+      const p = pts[i1.a], q = pts[i1.b], r = pts[i2.b];
+      const a1 = Math.atan2(q[1] - p[1], q[0] - p[0]), a2 = Math.atan2(r[1] - q[1], r[0] - q[0]);
+      let d = a2 - a1; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      return d;
+    };
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.kind === 'line' && it.len > 1e-9) {
+        let j = i, sgn = 0;
+        while (j + 1 < items.length && items[j + 1].kind === 'line' && items[j + 1].a === items[j].b) {
+          const d = turn(items[j], items[j + 1]);
+          const sg = d > 0 ? 1 : -1;
+          if (Math.abs(d) < 1e-4 || Math.abs(d) > 12 * Math.PI / 180 || (sgn && sg !== sgn)) break;
+          sgn = sg; j++;
+        }
+        if (j - i >= 2) {
+          const run = items.slice(i, j + 1);
+          out.push({ kind: 'curve', a: it.a, b: items[j].b, segs: run.flatMap(r => r.segs), len: run.reduce((s, r) => s + r.len, 0) });
+          i = j; continue;
+        }
+      }
+      out.push(it);
+    }
+    return out.filter(it => it.kind !== 'line' || it.len > 1e-9);
+  }
+
+  // A closed outline has no first/last point outside its fillets (every
+  // point of a fully rounded polygon belongs to some fillet), and the
+  // fillet finder needs one on each side. So the list works on a copy
+  // that starts and ends at two added points on the longest segment; edits
+  // are written back with those points dropped -- the saved shape gets no extra
+  // point.
+  function workingCopy(ent) {
+    const pts = ent.points, n = pts.length;
+    if (!ent.closed || n < 4 || Math.hypot(pts[0][0] - pts[n-1][0], pts[0][1] - pts[n-1][1]) < 1e-9) return ent;
+    let best = 0, bestL = -1;
+    for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > bestL) { bestL = L; best = k; } }
+    const a = pts[best], b = pts[(best + 1) % n];
+    const at = (t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    const virt = [at(2 / 3)];
+    for (let v = 1; v <= n; v++) virt.push(pts[(best + v) % n]);
+    virt.push(at(1 / 3));
+    return { ...ent, points: virt, __work: true };
+  }
+  function writeBack(ent, work) {
+    if (work !== ent) ent.points = work.points.slice(1, -1).map(p => p.slice());
+  }
+
+  // Outlines made only of straight sides and fillets: changing one side's
+  // length keeps EVERY corner angle. The side keeps its direction and its
+  // far corner moves along it; the next side slides parallel to itself;
+  // the side after that gets longer or shorter to meet it. Fillets keep
+  // their radius and simply move with their corner. (On a rectangle this
+  // is the same as a stretch.) Returns null when the shape has other arcs.
+  function cornerModel(ent, items) {
+    const closed = !!ent.closed, pts = ent.points;
+    if (items.some(it => it.kind !== 'line' && it.kind !== 'fillet')) return null;
+    let seq = items.slice();
+    if (closed) { const f = seq.findIndex(it => it.kind === 'line'); if (f < 0) return null; seq = seq.slice(f).concat(seq.slice(0, f)); }
+    else if (seq[0].kind !== 'line' || seq[seq.length - 1].kind !== 'line') return null;
+    const sides = seq.filter(it => it.kind === 'line');
+    const m = sides.length;
+    if (m < (closed ? 3 : 2)) return null;
+    const between = (i) => { const si = seq.indexOf(sides[i]), nx = seq[(si + 1) % seq.length]; return nx && nx.kind === 'fillet' ? nx : null; };
+    const corners = [];   // corner k = start of side k (open: plus a free end at m)
+    const fil = (it) => { const info = detectArcRun(ent, it.arcRef.arc.lo); return info ? { pos: info.p_corner, idxs: it.arcRef.idxs } : null; };
+    for (let k = 0; k < m; k++) {
+      if (k === 0 && !closed) { corners.push({ pos: pts[sides[0].a], idxs: [sides[0].a] }); continue; }
+      const prev = closed ? (k - 1 + m) % m : k - 1;
+      const f = between(prev);
+      if (f) { const c = fil(f); if (!c) return null; corners.push(c); }
+      else corners.push({ pos: pts[sides[k].a], idxs: [sides[k].a] });
+    }
+    if (!closed) corners.push({ pos: pts[sides[m - 1].b], idxs: [sides[m - 1].b] });
+    const u = sides.map(s => { const a = pts[s.a], b = pts[s.b], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; });
+    return { closed, sides, corners, u, m };
+  }
+
+  function cornerEdit(ent, model, side, newLen) {
+    const { closed, sides, corners, u, m } = model;
+    const pts = ent.points;
+    const j = sides.indexOf(side);
+    if (j < 0) return 'side not found';
+    const dL = newLen - side.len;
+    const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+    const nc = corners.length;
+    const ci = (k) => (closed ? ((k % m) + m) % m : k);     // corner index
+    const si = (k) => (closed ? ((k % m) + m) % m : k);     // side index
+    const D = new Map();
+    const slide = (cMoved, d1, sideSliding, sideMeeting, cFar) => {
+      // side `sideSliding` moves parallel by d1; its far corner cFar stays on side `sideMeeting`'s line
+      if (!closed && (sideMeeting < 0 || sideMeeting >= m)) { D.set(cFar, d1); return; }
+      const us = u[si(sideSliding)], um = u[si(sideMeeting)];
+      const c1 = corners[cMoved].pos, c2 = corners[cFar].pos;
+      const newC1 = [c1[0] + d1[0], c1[1] + d1[1]];
+      const den = cross(us, um);
+      if (Math.abs(den) < 1e-9) { D.set(cFar, d1); return; }
+      const t = cross(us, [newC1[0] - c2[0], newC1[1] - c2[1]]) / den;
+      D.set(cFar, [t * um[0], t * um[1]]);
+    };
+    if (!shapeDimsKeepEnd) {
+      const c1 = ci(j + 1), d1 = [dL * u[j][0], dL * u[j][1]];
+      D.set(c1, d1);
+      if (!(!closed && j === m - 1)) {
+        if (closed && m < 3) return 'too few sides';
+        slide(c1, d1, j + 1, closed ? j + 2 : (j + 2 <= m - 1 ? j + 2 : -1), ci(j + 2));
+      }
+    } else {
+      const c1 = ci(j), d1 = [-dL * u[j][0], -dL * u[j][1]];
+      D.set(c1, d1);
+      if (!(!closed && j === 0)) {
+        slide(c1, d1, j - 1, closed ? j - 2 : (j - 2 >= 0 ? j - 2 : -1), ci(j - 1));
+      }
+    }
+    // move the points: each corner (a sharp point or a whole fillet arc) rigidly
+    const np = pts.map(p => p.slice());
+    for (const [c, d] of D) for (const idx of corners[c].idxs) np[idx] = [pts[idx][0] + d[0], pts[idx][1] + d[1]];
+    // points in the middle of a side follow it proportionally
+    for (const s of sides) {
+      if (s.segs.length < 2) continue;
+      const A0 = pts[s.a], B0 = pts[s.b], A1 = np[s.a], B1 = np[s.b];
+      const L0 = Math.hypot(B0[0] - A0[0], B0[1] - A0[1]);
+      for (let t = 1; t < s.segs.length; t++) {
+        const idx = s.segs[t];
+        const f = Math.hypot(pts[idx][0] - A0[0], pts[idx][1] - A0[1]) / L0;
+        np[idx] = [A1[0] + f * (B1[0] - A1[0]), A1[1] + f * (B1[1] - A1[1])];
+      }
+    }
+    // every side must keep its direction and a positive straight part
+    for (let k = 0; k < m; k++) {
+      const s = sides[k];
+      const v0 = [pts[s.b][0] - pts[s.a][0], pts[s.b][1] - pts[s.a][1]];
+      const v1 = [np[s.b][0] - np[s.a][0], np[s.b][1] - np[s.a][1]];
+      if (Math.hypot(v1[0], v1[1]) < 1e-6 || v0[0] * v1[0] + v0[1] * v1[1] <= 0)
+        return `that would leave no straight part on side L${k + 1} -- try a smaller change, or Keep fixed: ${shapeDimsKeepEnd ? 'Start' : 'End'}`;
+    }
+    ent.points = np;
+    return null;
+  }
+
+  function stretchEdge(ent, it, newLen) {
+    const pts = ent.points;
+    const A = pts[it.a], B = pts[it.b];
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
+    const d = newLen - L;
+    const eps = 1e-6 * Math.max(1, L);
+    const moved = [];
+    pts.forEach((p, i) => {
+      const s = shapeDimsKeepEnd ? -((p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1]) : (p[0] - B[0]) * u[0] + (p[1] - B[1]) * u[1];
+      if (s >= -eps) moved.push(i);
+    });
+    const sh = shapeDimsKeepEnd ? -d : d;
+    const done = new Set();
+    for (const i of moved) {
+      const p = pts[i];
+      if (done.has(p)) continue; done.add(p);   // a closed outline may share its first point object
+      pts[i] = [p[0] + sh * u[0], p[1] + sh * u[1]];
+    }
+  }
+
+  function setFilletRadiusOn(ent, arcInfo, v) {   // (ent may be a working copy: no seam rotation then)
+    return api('/api/fillet_corner', { p_prev: arcInfo.p_prev, p_corner: arcInfo.p_corner, p_next: arcInfo.p_next, r: v, s: segFillet, near: arcInfo.center })
+      .then((data) => {
+        const firstPt = data.points[0];
+        ent.points.splice(arcInfo.lo, arcInfo.hi - arcInfo.lo + 1, ...data.points);
+        if (ent.closed && !ent.__work) ent.points = rotateAwayFromAllArcs(ent, { lo: arcInfo.lo, hi: arcInfo.lo + data.points.length - 1 });
+        return firstPt;
+      });
+  }
+
+  function shapeDimsEdited(ent) {
+    pushHistory(); refreshSidebar(); draw();
+    if (ent.srcVar) resendSourceVar(ent.srcVar);
+  }
+
+  function setPlaneBadge() {
+    const badge = document.getElementById('plane-badge'), txt = document.getElementById('plane-badge-text');
+    if (!badge) return;
+    badge.style.display = activePlane ? '' : 'none';
+    if (activePlane && activePlane.normal && txt) {
+      const [x, y, z] = activePlane.normal;
+      txt.textContent = `On face plane -- normal (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)})`;
+    }
+  }
+
+  // Re-send every shape that came from `varName` under that name, the same
+  // as selecting them and pressing Send, then put the selection back.
+  function resendSourceVar(varName) {
+    if (!(window.parent && window.parent !== window)) return;
+    const ids = entities.filter(e => e.srcVar === varName && isEntVisible(e)).map(e => e.id);
+    if (!ids.length) return;
+    const keepSel = [...selected];
+    const nameEl = document.getElementById('var-name');
+    const keepName = nameEl.value;
+    if (varName in sessionPlanes) { activePlane = sessionPlanes[varName] || null; setPlaneBadge(); }
+    selected.clear(); ids.forEach(id => selected.add(id));
+    nameEl.value = varName;
+    autoSendVar = varName;
+    document.getElementById('btn-send-to-sanpycad').click();
+    selected.clear(); keepSel.forEach(id => selected.add(id));
+    nameEl.value = keepName;
+    refreshSidebar(); draw();
+  }
+
+  // the main window's feature tree asks to edit one variable's sketch
+  window.addEventListener('message', (e) => {
+    const data = e.data;
+    if (!data || data.type !== 'sanpycad-sketch2d:select-var' || !data.varName) return;
+    const ids = entities.filter(ent => ent.srcVar === data.varName).map(ent => ent.id);
+    if (!ids.length) { setStatus(`No shape in this sketch came from ${data.varName}.`, false); return; }
+    if (!(data.varName in sessionPlanes) && data.plane !== undefined) sessionPlanes[data.varName] = data.plane;
+    activePlane = sessionPlanes[data.varName] || null; setPlaneBadge();
+    if (tool !== 'select' && typeof setTool === 'function') setTool('select');
+    selected.clear(); ids.forEach(id => selected.add(id));
+    document.getElementById('var-name').value = data.varName;
+    shapeDimsClick = null; selectedArcRef = null;
+    refreshSidebar(); zoomToFit(); draw();
+    setStatus(`Editing ${data.varName}: click an edge or a rounded corner, or type a value in the list under Properties. Each change updates ${data.varName} in the model.`);
+  });
+
+  function drawShapeDimsHover() {
+    if (!shapeDimsHover) return;
+    if (!selected.has(shapeDimsHover.entId) || !entityById(shapeDimsHover.entId)) { shapeDimsHover = null; return; }  // shape gone or deselected
+    ctx.save();
+    ctx.strokeStyle = '#ff9800'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.setLineDash([]);
+    ctx.beginPath();
+    for (const [p, q] of shapeDimsHover.segs) { const a = w2s(p), b = w2s(q); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function appendShapeDims(body, ent) {
+    const work = workingCopy(ent);
+    const items = analyzeChain(work);
+    if (!items.length) return;
+    const model = cornerModel(work, items);
+    const pts = work.points;
+    const segsOf = (it) => it.segs.map(k => [pts[k], pts[(k + 1) % pts.length]]);
+    // which item the click landed on
+    let clickedIdx = -1;
+    if (shapeDimsClick && shapeDimsClick.entId === ent.id) {
+      let best = Infinity;
+      items.forEach((it, i) => { for (const [p, q] of segsOf(it)) { const dd = ptSegDist(shapeDimsClick.p, p, q); if (dd < best) { best = dd; clickedIdx = i; } } });
+    }
+    const head = document.createElement('div');
+    head.className = 'field-row'; head.style.cssText = 'margin:6px 0 4px;font-weight:600;';
+    head.textContent = 'Shape dimensions' + (ent.srcVar ? ` (${ent.srcVar})` : '');
+    body.appendChild(head);
+    // which end of an edge stays put
+    const keepRow = document.createElement('div'); keepRow.className = 'field-row'; keepRow.style.marginBottom = '4px';
+    const kl = document.createElement('label'); kl.textContent = 'Keep fixed'; kl.style.minWidth = '60px'; keepRow.appendChild(kl);
+    const tg = document.createElement('div'); tg.className = 'cw-toggle';
+    [[false, 'Start'], [true, 'End']].forEach(([key, label]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'pill' + (shapeDimsKeepEnd === key ? ' sel' : ''); b.textContent = label;
+      b.title = key ? 'Changing a length moves the edge\'s START side (and everything beyond it)' : 'Changing a length moves the edge\'s END side (and everything beyond it)';
+      b.addEventListener('click', () => { shapeDimsKeepEnd = key; refreshSidebar(); });
+      tg.appendChild(b);
+    });
+    keepRow.appendChild(tg); body.appendChild(keepRow);
+    const list = document.createElement('div');
+    list.style.cssText = 'max-height:220px;overflow-y:auto;';
+    let nL = 0, nR = 0, nA = 0, nC = 0;
+    items.forEach((it, i) => {
+      const label = it.kind === 'line' ? 'L' + (++nL) : it.kind === 'fillet' ? 'R' + (++nR) + ' fillet' : it.kind === 'curve' ? 'C' + (++nC) + ' curve' : 'A' + (++nA) + ' arc R';
+      const value = (it.kind === 'line' || it.kind === 'curve') ? it.len : it.radius;
+      const { row, input } = propRow(label, value);
+      if (i === clickedIdx) { row.style.background = 'rgba(255,152,0,0.18)'; row.style.borderRadius = '4px'; }
+      row.addEventListener('mouseenter', () => { shapeDimsHover = { entId: ent.id, segs: segsOf(it) }; draw(); });
+      row.addEventListener('mouseleave', () => { shapeDimsHover = null; draw(); });
+      input.addEventListener('focus', () => { shapeDimsHover = { entId: ent.id, segs: segsOf(it) }; draw(); });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); input.value = Math.round(value * 1000) / 1000; input.blur(); }
+      });
+      if (it.kind === 'arc' || it.kind === 'curve') {
+        input.readOnly = true; input.style.opacity = '0.6';
+        input.title = it.kind === 'arc' ? 'A drawn arc (not a corner fillet): its radius is shown but not editable here.'
+          : 'A curve made of many short pieces: its length along the curve is shown but not editable here.';
+      } else if (it.kind === 'line') {
+        input.title = model
+          ? 'Type a new length and press Enter: this side keeps its direction and its far corner moves along it (see Keep fixed); the next side slides parallel, the one after it absorbs the change. All corner angles and fillet radii stay the same.'
+          : 'Type a new length and press Enter: the shape stretches along this edge (see Keep fixed).';
+        input.addEventListener('change', () => {
+          const v = parseNum(input.value);
+          if (!isFinite(v) || v <= 0) { setStatus('Enter a positive length', false); input.value = Math.round(value * 1000) / 1000; return; }
+          if (Math.abs(v - it.len) < 1e-9) return;
+          if (model) {
+            const err = cornerEdit(work, model, it, v);
+            if (err) { setStatus('Length not changed: ' + err, false); input.value = Math.round(value * 1000) / 1000; return; }
+          } else stretchEdge(work, it, v);
+          writeBack(ent, work);
+          shapeDimsHover = null;
+          shapeDimsEdited(ent);
+        });
+      } else {
+        input.title = 'Type a new fillet radius and press Enter.';
+        input.addEventListener('change', async () => {
+          const v = parseNum(input.value);
+          if (!isFinite(v) || v <= 0) { setStatus('Enter a positive radius', false); return; }
+          const info = detectArcRun(work, it.arcRef.arc.lo);
+          if (!info) { setStatus('Could not find this fillet again -- click it on the canvas instead.', false); return; }
+          try { await setFilletRadiusOn(work, info, v); writeBack(ent, work); shapeDimsHover = null; selectedArcRef = null; shapeDimsEdited(ent); }
+          catch (err) { setStatus('Fillet update failed: ' + describeError(err), false); }
+        });
+      }
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+    if (clickedIdx >= 0) setTimeout(() => { const r = list.children[clickedIdx]; if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); }, 0);
+    body.appendChild(propRowNote(ent.srcVar
+      ? `Each change re-sends ${ent.srcVar} to the model.`
+      : 'Hover a row to see it on the shape. Send the shape to SanPyCADM to use the new size in the model.'));
+    body.appendChild(propRowNote(model
+      ? 'Lengths are the straight part of each side. Changing one keeps every corner angle and fillet radius: the next side slides along, the side after it absorbs the change.'
+      : 'Changing a length stretches the shape: everything past the moving end shifts along the edge.'));
+  }
+  // <<< shape dimensions -------------------------------------------------
+
   function refreshProperties() {
     const section = document.getElementById('props-section');
     const body = document.getElementById('props-body');
@@ -6317,8 +6695,9 @@
       body.appendChild(propRowNote('Double-click the text on the canvas to edit it there instead.'));
     } else {
       const hint = ent.type === 'chain' ? ' or click one of its rounded corners directly to edit its radius' : '';
-      body.innerHTML = `<div class="field-row" style="color:var(--muted);">No simple dimensions to edit for this shape (use Move/Rotate, or Trim/Fillet to reshape it${hint}).</div>`;
+      if (!(ent.type === 'chain' && ent.points.length > 2)) body.innerHTML = `<div class="field-row" style="color:var(--muted);">No simple dimensions to edit for this shape (use Move/Rotate, or Trim/Fillet to reshape it${hint}).</div>`;
     }
+    if (ent.type === 'chain' && ent.points.length > 2 && !(ent.closed && isAxisAlignedRect(ent.points))) appendShapeDims(body, ent);  // shape dimensions
     // Line style -- a per-SHAPE property (see entDashArray()/LINE_STYLES),
     // shown for any drawn geometry entity alongside whatever
     // dimension-specific rows it got above, not instead of them.
@@ -7438,7 +7817,10 @@
           persisted_vars: data.persisted_vars,
           varName, sketchJson,
           plane: activePlane || null,
+          fromEdit: autoSendVar === varName,  // shape dimensions: re-render after an edit
         }, '*');
+        if (autoSendVar === varName) { sessionPlanes[varName] = activePlane || null; autoSendVar = null; }
+        toExport.forEach(en => { en.srcVar = varName; });  // shape dimensions: later edits re-send this name
       }
     } catch (e) { setStatus('Send failed: ' + describeError(e), false); }
   });
@@ -7497,7 +7879,13 @@
     const data = e.data;
     if (!data || data.type !== 'sanpycad-sketch2d:restore-sessions' || !Array.isArray(data.sessions)) return;
     resetSketchState();
-    const combined = combineSketchSessions(data.sessions.filter(s => s && s.sketchJson).map(s => s.sketchJson));
+    // shape dimensions: tag each restored shape with the variable it came from
+    const tagged = data.sessions.filter(s => s && s.sketchJson).map(s => {
+      if (s.varName) sessionPlanes[s.varName] = s.plane || null;
+      try { const o = JSON.parse(s.sketchJson); if (o && Array.isArray(o.entities) && s.varName) { o.entities.forEach(en => { en.srcVar = s.varName; }); return JSON.stringify(o); } } catch (err) { /* not JSON: leave it */ }
+      return s.sketchJson;
+    });
+    const combined = combineSketchSessions(tagged);
     // Adopt the (deduped) combined layers directly, same as applyLoadedSketch's
     // "Open" branch does for a single file -- combineSketchSessions() already
     // falls back to one default layer if this restore had none at all (an

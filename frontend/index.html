@@ -1037,6 +1037,52 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
 #view-cube:hover .vc-grip { opacity:.9; }
 .sp-dragging { cursor:grabbing !important; }
 @media (max-width:1560px) { #topbar .g-panels .lbl { display:none; } #topbar .g-panels button { padding:6px; } }
+/* >>> feature tree -- a view/editor over the script's top-level lines (see the feature tree JS) */
+#btn-tree.active { background:var(--accent) !important; color:var(--on-accent) !important; border-color:var(--accent) !important; }
+#ftree-panel { position:absolute; top:12px; left:12px; width:300px; max-height:calc(100% - 140px);
+  background:var(--float-bg); color:var(--text); border:1px solid var(--float-line); border-radius:10px;
+  box-shadow:var(--shadow); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  font-size:12px; display:none; flex-direction:column; overflow:hidden; z-index:6; }
+#ftree-panel.active { display:flex; }
+#ftree-header { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:6px 10px;
+  background:var(--float-hdr); border-bottom:1px solid var(--float-line); flex:0 0 auto; }
+#ftree-title { font-weight:600; white-space:nowrap; }
+#ftree-header button, #ftree-rollback button { padding:2px 8px; font-size:11px; background:var(--panel-bg-2);
+  color:var(--text); border:1px solid var(--border); border-radius:4px; cursor:pointer; }
+#ftree-rollback { display:none; align-items:center; justify-content:space-between; gap:6px; padding:5px 10px;
+  background:rgba(230,140,0,0.16); border-bottom:1px solid var(--float-line); font-size:11px; }
+#ftree-rollback.active { display:flex; }
+#ftree-body { overflow-y:auto; flex:1 1 auto; padding:4px 0; }
+#ftree-body .ftree-hint { color:var(--muted); padding:6px 10px; }
+.ftree-node { padding:3px 6px 3px 8px; border-left:3px solid transparent; cursor:pointer; }
+.ftree-node:hover { background:var(--hover); }
+.ftree-node.cur { border-left-color:var(--muted); }
+.ftree-node.sel { border-left-color:var(--accent); background:var(--hover); }
+.ftree-node.suppressed .ftree-main, .ftree-node.rolled .ftree-main { opacity:.45; }
+.ftree-node.suppressed .ftree-var { text-decoration:line-through; }
+.ftree-row { display:flex; align-items:center; gap:6px; }
+.ftree-main { display:flex; align-items:center; gap:6px; flex:1 1 auto; min-width:0; }
+.ftree-badge { flex:0 0 auto; width:16px; height:16px; border-radius:4px; font-size:10px; font-weight:700;
+  display:inline-flex; align-items:center; justify-content:center; color:#fff; }
+.ftree-var { font-family:"SF Mono",Menlo,Consolas,monospace; font-weight:600; flex:0 0 auto; }
+.ftree-fn { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ftree-sum { color:var(--accent); font-family:"SF Mono",Menlo,Consolas,monospace; font-size:11px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 1 auto; min-width:0; text-align:right; }
+.ftree-acts { flex:0 0 auto; display:flex; gap:2px; visibility:hidden; }
+.ftree-node:hover .ftree-acts, .ftree-node.sel .ftree-acts { visibility:visible; }
+.ftree-acts button { padding:0 4px; font-size:11px; line-height:16px; background:var(--panel-bg-2);
+  color:var(--text); border:1px solid var(--border); border-radius:3px; cursor:pointer; }
+.ftree-acts button.on { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.ftree-params { margin:3px 0 4px 22px; display:flex; flex-direction:column; gap:2px; cursor:default; }
+.ftree-prow { display:flex; align-items:center; gap:4px; }
+.ftree-plabel { color:var(--muted); width:110px; flex:0 0 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ftree-prow input { width:52px; min-width:0; flex:1 1 0; max-width:80px; padding:1px 4px; font-size:11px;
+  font-family:"SF Mono",Menlo,Consolas,monospace; background:var(--panel-bg-2); color:var(--text);
+  border:1px solid var(--border); border-radius:3px; }
+.ftree-prow input:focus { outline:none; border-color:var(--accent); }
+.ftree-pnote { color:var(--muted); font-size:11px; }
+.cm-ftree-sel-line { background:rgba(80,140,255,0.16) !important; }
+/* <<< feature tree */
 </style>
 </head>
 <body>
@@ -1108,6 +1154,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <button id="btn-reference" title="Browse a searchable reference of every function's documentation"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg><span class="lbl">Reference</span></button>
       <button id="btn-palette" title="Find a function by what you want to do (Cmd/Ctrl+K)" onclick="window.openFunctionPalette&&window.openFunctionPalette()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg><span class="lbl">Find function</span></button>
       <button id="btn-vars" title="List every variable your script assigns (or that's otherwise in memory), with checkboxes to preview it as a line/points in the 3D view, and Overwrite/Delete actions on its in-memory value."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span class="lbl">Variables</span></button>
+      <button id="btn-tree" title="Feature tree: the script's operations in order. Click one to select its line; edit its numbers to rewrite the line and re-render; preview the shape up to that step; suppress a step (comments its line out)."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 8h6M5 14h6M5 20h6"/><rect x="12" y="5" width="8" height="5" rx="1"/><rect x="12" y="11.5" width="8" height="5" rx="1"/></svg><span class="lbl">Tree</span></button>
       <button id="btn-sketch2d" title="Draw a 2D profile on a canvas (arcs, fillets, offset, trim, ...) and send it into this window's Python memory as a real variable -- polygon(sec)/linear_extrude(polygon(sec), h=...) etc. Needs ocad.py's own dependencies (scipy, sympy, scikit-image) installed."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg><span class="lbl">2D Sketch</span></button>
       <button id="btn-exchange" title="Port a SanPyCAD (mesh app) script into SanPyCADM by prefixing its ocad function calls with o."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg><span class="lbl">Exchange</span></button>
     </div>
@@ -1204,6 +1251,14 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
         <div id="vars-panel-body">
           <div class="hint" id="vars-panel-hint">Check L/P to preview a variable's current value as a line/points in the 3D view. Overwrite/Delete act on its actual in-memory value.</div>
         </div>
+      </div>
+      <div id="ftree-panel">
+        <div id="ftree-header">
+          <span id="ftree-title">Feature tree</span>
+          <button id="ftree-close" title="Close">&times;</button>
+        </div>
+        <div id="ftree-rollback"><span id="ftree-rollback-text"></span><button id="ftree-rollback-exit" title="Render the whole script again">Show all</button></div>
+        <div id="ftree-body"></div>
       </div>
       <div id="probe-hover-tip"></div>
       <div id="probe-panel">
@@ -2385,6 +2440,7 @@ function postToSketchPanel(payload) {
 function pushSketchSessionsIntoPanel() {
   const sessions = Object.keys(sketchSessions).map((varName) => ({
     varName, sketchJson: sketchSessions[varName].sketchJson,
+    plane: sketchSessions[varName].plane || null,
   })).filter(s => s.sketchJson);
   postToSketchPanel({ type: 'sanpycad-sketch2d:restore-sessions', sessions });
 }
@@ -9237,7 +9293,7 @@ async function renderScene(opts) {
   spinner.style.display = 'flex';
   btnRender.disabled = true;
   btnPauseRender.disabled = false;
-  const code = cm.getValue();
+  const code = (opts && typeof opts.code === 'string') ? opts.code : cm.getValue();  // feature tree preview sends a cut-short script
   const _renderT0 = performance.now();
   if (startLine) logLine('Resuming from line ' + startLine + ' (lines above it are not run again).', 'info');
   startProgressPolling();
@@ -9245,7 +9301,7 @@ async function renderScene(opts) {
     const resp = await fetch('/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, start_line: startLine || undefined, ...getDisplayToleranceOverrides() })
+      body: JSON.stringify({ code, start_line: startLine || undefined, script_path: savedPath || undefined, ...getDisplayToleranceOverrides() })
     });
     const data = await resp.json();
     updateKernelStatus(data.persisted_vars);
@@ -9276,6 +9332,7 @@ async function renderScene(opts) {
       setStatus('ok', `${data.meshes.length} object(s)`);
       setDebugMeshMarks(data.debug_mesh_markers);
       showMeshes(data.meshes, data.parting_lines);
+      try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, getCamera: () => camera }); } catch (e) { console.error('assembly panel', e); }   // assemblies
       // A fresh render means the Drawing tab's own cached sheet (if any)
       // is now for STALE geometry -- see openDrawingTab()'s own
       // drawingLoaded check further down for why this is the one place
@@ -11940,6 +11997,441 @@ async function loadBackendStatus() {
 }
 loadBackendStatus();
 
+// >>> feature tree ------------------------------------------------------
+// A FreeCAD-style model tree that is only a VIEW and EDITOR over the
+// script: every top-level statement (assignment or call, brackets that
+// span lines joined) is a node; its numbers are fields that rewrite that
+// exact number in the line; suppress comments the line out; preview cuts
+// the script after the node (+ show(var)) and renders that -- the result
+// cache hands back every earlier line, so it is quick. Nothing is stored
+// apart from the code.
+(function featureTree() {
+  const panel = document.getElementById('ftree-panel');
+  const body = document.getElementById('ftree-body');
+  const btn = document.getElementById('btn-tree');
+  const rbBar = document.getElementById('ftree-rollback');
+  const rbText = document.getElementById('ftree-rollback-text');
+  let active = false;
+  let nodes = [];
+  let selKey = null;          // startLine of the selected node
+  let openKeys = new Set();   // nodes whose parameter rows are shown
+  let selMarks = [];
+  let rollback = null;        // { line (0-based end line), varName } while previewing
+  let dirty = false;
+  const SKIP_KW = /^(import|from|def|class|for|while|if|elif|else|try|except|finally|with|return|pass|break|continue|global|nonlocal|del|assert|raise|lambda|print)\b/;
+
+  // ---- function signatures from the docstrings' first line ----------
+  const sigCache = new Map();
+  function sigOf(fn) {
+    if (sigCache.has(fn)) return sigCache.get(fn);
+    const doc = (typeof pythonFunctionDocs === 'object' && pythonFunctionDocs && pythonFunctionDocs[fn]) || '';
+    const first = doc.split('\n')[0] || '';
+    const m = first.match(/^\s*[\w.]+\s*\((.*)\)\s*$/);
+    let res = null;
+    if (m) {
+      const pos = []; let varargs = null; let depth = 0, cur = '';
+      const parts = [];
+      for (const ch of m[1]) {
+        if ('([{'.includes(ch)) depth++;
+        else if (')]}'.includes(ch)) depth--;
+        if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
+      }
+      if (cur.trim()) parts.push(cur);
+      for (let p of parts) {
+        p = p.trim();
+        if (p === '/' ) continue;
+        if (p === '*' || p.startsWith('**')) break;
+        if (p.startsWith('*')) { varargs = p.slice(1).split(/[=:]/)[0].trim(); break; }
+        pos.push(p.split(/[=:]/)[0].trim());
+      }
+      res = { pos, varargs };
+    }
+    if (pythonFunctionNames && pythonFunctionNames.length) sigCache.set(fn, res);
+    return res;
+  }
+  function paramName(frame) {
+    if (frame.kw) return frame.kw;
+    const s = sigOf(frame.name);
+    if (s) {
+      if (frame.arg < s.pos.length) return s.pos[frame.arg];
+      if (s.varargs) return s.varargs + '[' + (frame.arg - s.pos.length) + ']';
+    }
+    return 'arg' + (frame.arg + 1);
+  }
+
+  // ---- scan one statement: its calls and its literal numbers --------
+  function scan(src) {
+    const calls = []; const nums = [];
+    const stack = [];
+    let prev = 'start', pendingName = null, minusAt = -1, i = 0, callId = 0;
+    const n = src.length;
+    while (i < n) {
+      const c = src[i];
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\\') { i++; continue; }
+      if (c === '#') { while (i < n && src[i] !== '\n') i++; continue; }
+      if (c === '"' || c === "'") {
+        const triple = src.substr(i, 3) === c + c + c;
+        const q = triple ? c + c + c : c;
+        let j = i + q.length;
+        while (j < n && src.substr(j, q.length) !== q) j += src[j] === '\\' ? 2 : 1;
+        i = j + q.length; prev = 'value'; pendingName = null; minusAt = -1; continue;
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        let j = i; while (j < n && /\w/.test(src[j])) j++;
+        const id = src.slice(i, j);
+        let k = j; while (k < n && (src[k] === ' ' || src[k] === '\t')) k++;
+        if ((src[k] === '"' || src[k] === "'") && /^[rbfuRBFU]{1,2}$/.test(id) && k === j) { i = j; continue; }
+        const top = stack[stack.length - 1];
+        if (id === 'for' && top) top.comp = true;
+        if (src[k] === '=' && src[k + 1] !== '=' && top && top.kind === 'call') top.kw = id;
+        pendingName = src[k] === '(' ? id : null;
+        prev = /^(and|or|not|in|is|if|else|for|lambda)$/.test(id) ? 'op' : 'name';
+        minusAt = -1; i = j; continue;
+      }
+      if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+        const m = src.slice(i).match(/^(\d[\d_]*\.?\d*|\.\d+)([eE][-+]?\d+)?[jJ]?/);
+        const start = minusAt >= 0 ? minusAt : i;
+        const end = i + m[0].length;
+        // part of arithmetic (55/2, 2*pi, a+3): not a plain parameter, leave it alone
+        let nx = end; while (nx < n && (src[nx] === ' ' || src[nx] === '\t')) nx++;
+        let pv = start - 1; while (pv >= 0 && (src[pv] === ' ' || src[pv] === '\t')) pv--;
+        const inExpr = /[-+*/%@<>&|^]/.test(src[nx] || '') || /[-+*/%@<>&|^.]/.test(pv >= 0 ? src[pv] : '');
+        if (inExpr) { i = end; prev = 'value'; minusAt = -1; pendingName = null; continue; }
+        nums.push({ start, end, frames: stack.slice(), idxs: stack.map((f) => (f.kind === 'call' ? f.arg : f.idx)), kws: stack.map((f) => f.kw) });
+        i = end; prev = 'value'; minusAt = -1; pendingName = null; continue;
+      }
+      if (c === '(') {
+        if (prev === 'name' && pendingName) { const f = { kind: 'call', name: pendingName, arg: 0, kw: null, id: callId++ }; calls.push(f); stack.push(f); }
+        else stack.push({ kind: prev === 'name' || prev === 'value' ? 'call' : 'tuple', name: '?', arg: 0, idx: 0, kw: null, id: callId++ });
+        prev = 'op'; pendingName = null; minusAt = -1; i++; continue;
+      }
+      if (c === '[') { stack.push({ kind: prev === 'name' || prev === 'value' ? 'subscript' : 'list', idx: 0 }); prev = 'op'; minusAt = -1; i++; continue; }
+      if (c === '{') { stack.push({ kind: 'dict', idx: 0 }); prev = 'op'; minusAt = -1; i++; continue; }
+      if (c === ')' || c === ']' || c === '}') { stack.pop(); prev = 'value'; minusAt = -1; pendingName = null; i++; continue; }
+      if (c === ',') { const t = stack[stack.length - 1]; if (t) { if (t.kind === 'call') { t.arg++; t.kw = null; } else t.idx++; } prev = 'op'; minusAt = -1; i++; continue; }
+      if (c === '-' && prev !== 'name' && prev !== 'value') { minusAt = i; i++; continue; }
+      prev = 'op'; minusAt = -1; pendingName = null; i++;
+    }
+    // label each number after the scan (comp flags are only known now)
+    const fields = [];
+    for (const nm of nums) {
+      if (nm.frames.some((f) => f.kind === 'subscript' || f.kind === 'dict' || f.comp)) continue;
+      let k = nm.frames.length - 1; const path = [];
+      while (k >= 0 && nm.frames[k].kind !== 'call') { path.unshift('[' + nm.idxs[k] + ']'); k--; }
+      if (k < 0 || nm.frames[k].name === '?') continue;
+      const f = nm.frames[k];
+      const pf = { kind: 'call', name: f.name, arg: nm.idxs[k], kw: nm.kws[k] };
+      fields.push({ start: nm.start, end: nm.end, call: f, param: paramName(pf), path: path.join('') });
+    }
+    return { calls, fields };
+  }
+
+  // ---- split the script into top-level statements ------------------
+  function bracketDelta(s) {
+    let d = 0, q = null;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+      if (c === '#') break;
+      if (c === '"' || c === "'") q = c;
+      else if ('([{'.includes(c)) d++;
+      else if (')]}'.includes(c)) d--;
+    }
+    return d;
+  }
+  function parseScript() {
+    const lines = cm.getValue().split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      if (!raw.trim() || /^\s/.test(raw)) continue;
+      let suppressed = false, pre = 0, first = raw;
+      const cm1 = raw.match(/^#\s?/);
+      if (cm1) { suppressed = true; pre = cm1[0].length; first = raw.slice(pre); }
+      if (!first.trim() || SKIP_KW.test(first) || /^[#@\s]/.test(first)) continue;
+      const am = first.match(/^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)\s*/);
+      const callM = !am && first.match(/^([A-Za-z_][\w.]*)\s*\(/);
+      if (!am && !callM) continue;
+      const varName = am ? am[1].split(',')[0].trim() : null;
+      if (varName && varName.startsWith('_')) continue;
+      // join continuation lines while brackets stay open
+      const pres = [pre]; const parts = [first]; let depth = bracketDelta(first); let end = i;
+      while (depth > 0 && end + 1 < lines.length) {
+        end++;
+        let l = lines[end]; let p = 0;
+        if (suppressed) { const m = l.match(/^\s*#\s?/); if (!m) { end--; break; } p = m[0].length; l = l.slice(p); }
+        pres.push(p); parts.push(l); depth += bracketDelta(l);
+      }
+      if (suppressed && depth !== 0) continue;   // a plain comment that happens to start like code
+      const text = parts.join('\n');
+      const rhsOff = am ? am[0].length : 0;
+      const rhs = text.slice(rhsOff);
+      const sc = scan(rhs);
+      // map statement offsets back to editor positions
+      const lineStarts = []; let acc = 0;
+      for (const p of parts) { lineStarts.push(acc); acc += p.length + 1; }
+      const toPos = (off) => {
+        let li = 0; while (li + 1 < lineStarts.length && lineStarts[li + 1] <= off) li++;
+        return { line: i + li, ch: pres[li] + off - lineStarts[li] };
+      };
+      for (const f of sc.fields) { f.from = toPos(rhsOff + f.start); f.to = toPos(rhsOff + f.end); f.text = rhs.slice(f.start, f.end); }
+      const isSel = /\.(edges|faces)\(\)/.test(rhs) && (/\bfor\b/.test(rhs) || /^[\w.]+\.(edges|faces)\(\)\s*(#.*)?$/.test(rhs.trim()));
+      const alias = !sc.calls.length && /^[A-Za-z_][\w.]*\s*(#.*)?$/.test(rhs.trim()) ? rhs.trim().split('#')[0].trim() : null;
+      let picked = null;
+      if (isSel) { const m = rhs.match(/for\s+\w+\s+in\s+\[([^\]]*)\]/); picked = m ? m[1].split(',').filter((s) => s.trim()).length : null; }
+      out.push({ key: i, start: i, end, suppressed, varName, text, calls: sc.calls, fields: isSel ? [] : sc.fields, isSel, alias, picked,
+        isShow: !am && callM && callM[1] === 'show', func: am ? (sc.calls[0] ? sc.calls[0].name : null) : callM[1] });
+      i = end;
+    }
+    return out;
+  }
+
+  // ---- presentation ------------------------------------------------
+  const CATS = [
+    [/^(fillet|chamfer|round|thicken|shell|offset|draft|merge)/, 'F', '#d17a00'],
+    [/^(union|difference|intersection|fuse|cut|split|common)/, 'B', '#2e7d32'],
+    [/^(translate|rot|rotate|mirror|scale|move|align|flip)/, 'T', '#6a5acd'],
+    [/^(show|export|print)/, 'S', '#607d8b'],
+    [/^(circle|square|rect|sec|arc|polygon|path|homogenise|equidistant|offset_|corner|bezier|bspline|plane|points)/, '2', '#00838f'],
+  ];
+  function badgeOf(nd) {
+    if (nd.isSel) return ['E', '#8d6e63', 'edge / face selection'];
+    if (nd.alias) return ['=', '#78909c', 'alias of ' + nd.alias];
+    const names = nd.calls.map((c) => c.name);
+    for (const [re, l, col] of CATS) if (names.some((nm) => re.test(nm)) && (l !== '2' || names.every((nm) => re.test(nm) || nm === 'swp'))) return [l, col, ''];
+    return ['3', '#1565c0', ''];
+  }
+  function fmtNum(t) { return t; }
+  function summaryOf(nd) {
+    if (nd.isSel) return nd.picked != null ? nd.picked + ' picked' : 'all';
+    if (nd.alias) return '= ' + nd.alias;
+    const main = nd.calls[0];
+    const prefer = nd.fields.filter((f) => f.call === main && !f.path);
+    const list = (prefer.length ? prefer : nd.fields).slice(0, 3);
+    return list.map((f) => (f.call === main ? '' : f.call.name + '.') + f.param + f.path + '=' + fmtNum(f.text)).join(' ');
+  }
+  function fnLabel(nd) {
+    if (nd.isSel) return /\.faces\(\)/.test(nd.text) ? 'faces' : 'edges';
+    if (nd.alias) return '';
+    const seen = []; for (const c of nd.calls) if (c.name !== '?' && !seen.includes(c.name)) seen.push(c.name);
+    return seen.slice(0, 3).join(' › ') + (seen.length > 3 ? ' …' : '');
+  }
+
+  function clearSelMarks() { for (const h of selMarks) cm.removeLineClass(h, 'background', 'cm-ftree-sel-line'); selMarks = []; }
+  function markLines(nd) {
+    clearSelMarks();
+    if (!nd) return;
+    for (let l = nd.start; l <= nd.end; l++) selMarks.push(cm.addLineClass(l, 'background', 'cm-ftree-sel-line'));
+  }
+  function selectNode(nd, toggleOpen) {
+    selKey = nd.key;
+    if (toggleOpen) { if (openKeys.has(nd.key)) openKeys.delete(nd.key); else openKeys.add(nd.key); }
+    markLines(nd);
+    cm.setSelection({ line: nd.start, ch: 0 }, { line: nd.end, ch: cm.getLine(nd.end).length });
+    cm.scrollIntoView({ from: { line: nd.start, ch: 0 }, to: { line: nd.end, ch: 0 } }, 60);
+    build();
+  }
+
+  // ---- actions -----------------------------------------------------
+  async function rerender() {
+    if (rollback) {
+      // keep previewing the same step: find it again by its end line
+      const nd = nodes.find((x) => x.end === rollback.line) || nodes.find((x) => x.key === rollback.key);
+      if (nd) return previewUpTo(nd);
+      rollback = null; updateRollbackBar();
+    }
+    await renderScene();
+  }
+  function previewCode(nd) {
+    const lines = cm.getValue().split('\n').slice(0, nd.end + 1);
+    if (nd.varName && !nd.suppressed) lines.push('show(' + nd.varName + ')  # feature tree preview');
+    return lines.join('\n');
+  }
+  async function previewUpTo(nd) {
+    rollback = { line: nd.end, key: nd.key, varName: nd.varName };
+    updateRollbackBar(); build();
+    await renderScene({ code: previewCode(nd) });
+    logLine('Feature tree: showing the model up to line ' + (nd.end + 1)
+      + (nd.varName ? ' (' + nd.varName + ')' : '') + '. Lines below it are not run; Render or "Show all" runs the whole script.', 'info');
+  }
+  function exitRollback(andRender) {
+    if (!rollback) return;
+    rollback = null; updateRollbackBar(); build();
+    if (andRender) renderScene();
+  }
+  function updateRollbackBar() {
+    rbBar.classList.toggle('active', !!rollback);
+    if (rollback) rbText.textContent = 'Showing up to line ' + (rollback.line + 1) + (rollback.varName ? ' — ' + rollback.varName : '');
+  }
+  function toggleSuppress(nd) {
+    cm.operation(() => {
+      for (let l = nd.end; l >= nd.start; l--) {
+        const t = cm.getLine(l);
+        if (nd.suppressed) {
+          const m = t.match(/^(\s*)#\s?/);
+          if (m) cm.replaceRange(m[1], { line: l, ch: 0 }, { line: l, ch: m[0].length });
+        } else cm.replaceRange('# ', { line: l, ch: 0 });
+      }
+    });
+    rerender().then(() => logLine('Feature tree: ' + (nd.suppressed ? 'unsuppressed' : 'suppressed') + ' line ' + (nd.start + 1)
+      + '. (A suppressed line\'s variable keeps its last value in memory if nothing else sets it.)', 'info'));
+  }
+  function commitField(nd, f, input) {
+    const v = input.value.trim();
+    if (!/^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(v)) { input.value = f.text; input.title = 'Not a number'; return; }
+    const cur = cm.getRange(f.from, f.to);
+    if (cur !== f.text) { dirty = true; return; }      // line changed under us: just rebuild
+    if (v === f.text) return;
+    cm.replaceRange(v, f.from, f.to);
+    rerender();
+  }
+
+  // ---- build the panel ---------------------------------------------
+  function build() {
+    if (!active) return;
+    if (panel.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { dirty = true; return; }
+    dirty = false;
+    nodes = parseScript();
+    const curLine = cm.getCursor().line;
+    const prevScroll = body.scrollTop;
+    body.textContent = '';
+    if (!nodes.length) {
+      const h = document.createElement('div'); h.className = 'ftree-hint';
+      h.textContent = 'No top-level operations in this script yet.';
+      body.appendChild(h); return;
+    }
+    for (const nd of nodes) {
+      const el = document.createElement('div');
+      el.className = 'ftree-node' + (nd.key === selKey ? ' sel' : '') + (nd.suppressed ? ' suppressed' : '')
+        + (rollback && nd.start > rollback.line ? ' rolled' : '') + (curLine >= nd.start && curLine <= nd.end ? ' cur' : '');
+      el.title = 'Line ' + (nd.start + 1) + ': ' + nd.text.replace(/\s+/g, ' ').slice(0, 200);
+      const row = document.createElement('div'); row.className = 'ftree-row';
+      const main = document.createElement('div'); main.className = 'ftree-main';
+      const [bl, bc, bt] = badgeOf(nd);
+      const badge = document.createElement('span'); badge.className = 'ftree-badge'; badge.textContent = bl; badge.style.background = bc; if (bt) badge.title = bt;
+      main.appendChild(badge);
+      const vn = document.createElement('span'); vn.className = 'ftree-var'; vn.textContent = nd.varName || (nd.func || '') ;
+      main.appendChild(vn);
+      const fn = document.createElement('span'); fn.className = 'ftree-fn'; fn.textContent = nd.varName ? fnLabel(nd) : (nd.calls[0] && nd.calls[0].name === nd.func ? '' : fnLabel(nd));
+      if (nd.isShow) fn.textContent = nd.text.replace(/^show\s*\(/, '').replace(/\)\s*(#.*)?$/, '');
+      main.appendChild(fn);
+      const sum = document.createElement('span'); sum.className = 'ftree-sum'; sum.textContent = nd.isShow ? '' : summaryOf(nd);
+      main.appendChild(sum);
+      row.appendChild(main);
+      const acts = document.createElement('div'); acts.className = 'ftree-acts';
+      const mk = (txt, title, on, fnc) => {
+        const b = document.createElement('button'); b.textContent = txt; b.title = title; if (on) b.classList.add('on');
+        b.addEventListener('click', (e) => { e.stopPropagation(); fnc(); });
+        acts.appendChild(b);
+      };
+      if (!nd.suppressed) mk('◉', 'Preview the model up to this step (runs the script only up to here' + (nd.varName ? ' and shows ' + nd.varName : '') + ')',
+        rollback && rollback.key === nd.key, () => (rollback && rollback.key === nd.key ? exitRollback(true) : previewUpTo(nd)));
+      const sv = sketchVarsOf(nd);
+      if (sv.length) mk('✎', 'Edit the sketch ' + sv.join(', ') + ' in the 2D sketcher (changes there update it in the model and re-render)', false,
+        () => openSketch2D({ type: 'sanpycad-sketch2d:select-var', varName: sv[0], plane: (sketchSessions[sv[0]] || {}).plane || null }));
+      mk(nd.suppressed ? '↺' : '⊘', nd.suppressed ? 'Unsuppress: uncomment this line and re-render' : 'Suppress: comment this line out and re-render', false, () => toggleSuppress(nd));
+      row.appendChild(acts);
+      el.appendChild(row);
+      el.addEventListener('click', () => selectNode(nd, true));
+      if (openKeys.has(nd.key)) el.appendChild(buildParams(nd));
+      body.appendChild(el);
+    }
+    body.scrollTop = prevScroll;
+  }
+  function buildParams(nd) {
+    const box = document.createElement('div'); box.className = 'ftree-params';
+    box.addEventListener('click', (e) => e.stopPropagation());
+    if (!nd.fields.length) {
+      const p = document.createElement('div'); p.className = 'ftree-pnote';
+      p.textContent = nd.isSel ? 'Edge list from the probe tool — re-pick edges with the probe tool.' : 'No number to edit in this line.';
+      box.appendChild(p); return box;
+    }
+    // one row per (call, parameter); vectors get one input per element
+    const groups = new Map();
+    for (const f of nd.fields) {
+      const k = f.call.id + '|' + f.param + '|' + f.path.replace(/\[\d+\]$/, '');
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(f);
+    }
+    const main = nd.calls[0];
+    for (const fs of groups.values()) {
+      const f0 = fs[0];
+      const row = document.createElement('div'); row.className = 'ftree-prow';
+      const lab = document.createElement('span'); lab.className = 'ftree-plabel';
+      lab.textContent = (f0.call === main ? '' : f0.call.name + ' · ') + f0.param + (fs.length > 1 ? f0.path.replace(/\[\d+\]$/, '') : f0.path);
+      lab.title = f0.call.name + '(… ' + f0.param + ' …)';
+      row.appendChild(lab);
+      for (const f of fs) {
+        const inp = document.createElement('input'); inp.type = 'text'; inp.value = f.text;
+        inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('autocorrect', 'off'); inp.spellcheck = false;
+        inp.title = 'Press Enter (or leave the field) to rewrite line ' + (f.from.line + 1) + ' and re-render; Esc cancels';
+        if (nd.suppressed) inp.disabled = true;
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); inp.blur(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); inp.value = f.text; inp.blur(); }
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault(); e.stopPropagation();
+            const v = parseFloat(inp.value); if (!isFinite(v)) return;
+            const dec = (inp.value.split('.')[1] || '').length;
+            const step = e.shiftKey ? 10 : (dec ? Math.pow(10, -dec) : 1);
+            inp.value = (v + (e.key === 'ArrowUp' ? step : -step)).toFixed(dec);
+          }
+        });
+        inp.addEventListener('blur', () => { commitField(nd, f, inp); setTimeout(() => { if (dirty) build(); }, 0); });
+        row.appendChild(inp);
+      }
+      box.appendChild(row);
+    }
+    return box;
+  }
+
+  // sketch variables (from the .sketch.json sidecar) this line reads
+  function sketchVarsOf(nd) {
+    if (typeof sketchSessions !== 'object' || !sketchSessions) return [];
+    const out = [];
+    for (const id of nd.text.replace(/#.*$/gm, '').match(/[A-Za-z_]\w*/g) || []) {
+      const base = sketchSessions[id] ? id : id.replace(/_(3d|plane|normal)$/, '');
+      if (sketchSessions[base] && !out.includes(base)) out.push(base);
+    }
+    return out;
+  }
+  // an edit in the sketcher re-sent its variable: re-render (or re-preview)
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== 'sanpycad-sketch2d:injected' || !d.fromEdit) return;
+    rerender();
+  });
+
+  function setActive(on) {
+    active = on;
+    panel.classList.toggle('active', on);
+    btn.classList.toggle('active', on);
+    if (on) build(); else clearSelMarks();
+  }
+  btn.addEventListener('click', () => setActive(!active));
+  document.getElementById('ftree-close').addEventListener('click', () => setActive(false));
+  document.getElementById('ftree-rollback-exit').addEventListener('click', () => exitRollback(true));
+  // the Render button always runs the whole script: leave the preview
+  document.getElementById('btn-render').addEventListener('click', () => exitRollback(false), true);
+  let t = null;
+  cm.on('change', () => {
+    if (!active) return;
+    clearTimeout(t); t = setTimeout(() => {
+      build();
+      const nd = nodes.find((x) => x.key === selKey); if (nd) markLines(nd); else clearSelMarks();
+    }, 150);
+  });
+  cm.on('cursorActivity', () => {
+    if (!active) return;
+    const l = cm.getCursor().line;
+    body.querySelectorAll('.ftree-node').forEach((el, idx) => {
+      const nd = nodes[idx]; if (nd) el.classList.toggle('cur', l >= nd.start && l <= nd.end);
+    });
+  });
+  window.__featureTree = { parse: parseScript, open: () => setActive(true) };
+})();
+// <<< feature tree ------------------------------------------------------
+
 // initial render
 renderScene();
 } // end main()
@@ -12019,6 +12511,8 @@ renderScene();
     union: ['Boolean', 'Join shapes into one', 'add merge combine join weld fuse'],
     difference: ['Boolean', 'Subtract shapes (cut a hole / pocket)', 'subtract cut hole pocket remove drill'],
     intersection: ['Boolean', 'Keep only the overlap of shapes', 'common overlap intersect and'],
+    hole: ['Holes & draft', 'Drill holes at points: depth or through, drill tip, counterbore, countersink, ISO M sizes, threads', 'hole drill bore tap thread counterbore countersink cbore csink screw bolt clearance M3 M4 M5 M6 M8 M10 M12'],
+    draft: ['Holes & draft', 'Tilt faces by a draft angle about a neutral plane (mould release)', 'draft taper angle mould mold release cast pull tilt walls'],
     hull: ['Boolean', 'Convex hull wrapped around shapes', 'wrap envelope convex'],
     translate: ['Move & rotate', 'Move a shape by [x,y,z]', 'move shift offset position'],
     rot: ['Move & rotate', 'Rotate a shape about an axis', 'rotate turn spin angle'],
@@ -12078,6 +12572,8 @@ renderScene();
     convert_3lines2fillet: ['Low-level: builds the fillet grid from a spine and two blend lines. fillet_by_offset() calls it for you.', 'Prefer fillet_by_offset() unless you already have the three lines.'],
     difference: ['Subtracts the other shapes from the first: holes, pockets, slots.', 'Make the cutter a bit longer than the part so no thin skin is left.'],
     union: ['Joins shapes into one solid.', 'If parts only touch at a face, overlap them slightly first.'],
+    hole: ['Cuts holes at points on a face, into the face (or along direction=). size="M6" picks clearance or tap-drill (fit="tap") diameters; cbore=True / csink=True add ISO screw-head seats; thread=True models the thread.', 'Hole in the wrong place or direction? give the point exactly on the face, or pass direction=[x,y,z].'],
+    draft: ['Tilts chosen faces (from faces_facing / faces_in_box) by angle degrees so the part releases along pull; check with draft_check().', 'Fails on a face? draft fewer faces at a time, use a smaller angle, or draft before filleting.'],
     intersection: ['Keeps only the volume where shapes overlap.', ''],
     ip_sol2sol: ['The line where two solids meet: the input line for fillet_by_offset().', 'Two or more separate seams? use two_solids_intersection() + contiguous_chains() and pick one.'],
     two_solids_intersection: ['Raw intersection segments of two solids.', 'Group them into lines with contiguous_chains().'],
@@ -12141,10 +12637,16 @@ renderScene();
     { goal: 'Wrong side of a fillet? Get the right sign', words: 'fillet wrong side direction sign flip auto', need: ['suggest_fillet_dir'],
       steps: [['suggest_fillet_dir', 'prints the +/- for r1, r2'], ['fillet_by_offset', 'or just pass auto_dir=1']],
       code: 'r1, r2 = suggest_fillet_dir(il, a, b, 2)\nf1 = fillet_by_offset(il, a, b, r1, r2)\n' },
+    { goal: 'Drill screw holes (clearance, counterbore, countersink, tapped)', words: 'hole drill screw bolt counterbore countersink tap thread M6', need: ['hole'],
+      steps: [['hole', 'size="M6" for a clearance hole, cbore=True / csink=True for the head, fit="tap" or thread=True for a tapped hole']],
+      code: 'p = hole(plate, [[10, 10, 8], [50, 10, 8]], size="M6", cbore=True)\np = hole(p, [30, 20, 8], size="M5", fit="tap", depth=10)\n' },
+    { goal: 'Add draft to walls so a moulded part releases', words: 'draft taper mould mold release cast angle walls', need: ['draft'],
+      steps: [['faces_facing', 'pick the side walls'], ['draft', 'tilt them by an angle'], ['draft_check', 'confirm the part releases']],
+      code: 'sides = faces_facing(b.faces(), [1, 0, 0], 1) + faces_facing(b.faces(), [-1, 0, 0], 1)\ns = draft(b, sides, 3)\nprint(draft_check(s, [0, 0, 1], min_draft=2))\n' },
     { goal: 'Export or save the result', words: 'export save step stl file output', need: ['export_step'],
       steps: [['export_step', 'write a STEP file']] },
   ];
-  const CATS = ['Create', 'Boolean', 'Move & rotate', 'Fillet & round', 'Offset', 'Sweep & extrude',
+  const CATS = ['Create', 'Boolean', 'Move & rotate', 'Fillet & round', 'Holes & draft', 'Offset', 'Sweep & extrude',
                 'Intersection & slicing', 'Surfaces', 'Lines & paths', '2D tangents', '2D tools',
                 'Display & export', 'Mesh'];
 
@@ -12333,6 +12835,190 @@ renderScene();
   const t = setInterval(() => {
     if (window.__spFn && Object.keys(window.__spFn.docs).length) { build(); clearInterval(t); }
   }, 500);
+})();
+</script>
+
+<!-- ===================== Assemblies: part names + param() sliders ===================== -->
+<style>
+  #asm-panel { position:absolute; top:56px; left:12px; display:none; z-index:6; min-width:190px; max-width:280px;
+    background:var(--float-bg); color:var(--text); border:1px solid var(--float-line); border-radius:10px;
+    box-shadow:var(--shadow); font-size:12px; padding:6px 10px 8px; user-select:none;
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  #asm-panel .asm-h { display:flex; align-items:center; justify-content:space-between; font-weight:600; margin-bottom:4px; }
+  #asm-panel .asm-h label { font-weight:400; display:flex; align-items:center; gap:4px; cursor:pointer; }
+  #asm-panel .asm-part { display:flex; align-items:center; gap:7px; line-height:19px; }
+  #asm-panel .asm-sw { width:11px; height:11px; border-radius:3px; flex:none; border:1px solid rgba(0,0,0,.25); }
+  #asm-panel .asm-sec { margin-top:6px; padding-top:5px; border-top:1px solid var(--float-line); }
+  #asm-panel .asm-prm { margin-top:3px; }
+  #asm-panel .asm-prm-top { display:flex; justify-content:space-between; gap:8px; }
+  #asm-panel .asm-prm-top span:last-child { font-family:"SF Mono", Menlo, Consolas, monospace; }
+  #asm-panel input[type=range] { width:100%; margin:2px 0 0; }
+  #asm-labels { position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:4; }
+  #asm-labels .asm-lbl { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; font-size:11px;
+    padding:1px 6px; border-radius:8px; background:var(--float-bg); color:var(--text);
+    border:1px solid var(--float-line); box-shadow:0 1px 4px rgba(0,0,0,.25); }
+</style>
+<script>
+(function () {
+  const pane = document.getElementById('viewer-pane');
+  if (!pane) return;
+  const panel = document.createElement('div');
+  panel.id = 'asm-panel';
+  const labels = document.createElement('div');
+  labels.id = 'asm-labels';
+  pane.appendChild(labels);
+  pane.appendChild(panel);
+
+  let showNames = true;
+  try { showNames = localStorage.getItem('sp-asm-names') !== '0'; } catch (e) {}
+  let parts = [];          // [{name, color, centre:[x,y,z], el}]
+  let params = [];         // param() sliders from the last render
+  let paramKey = '';
+  let dragging = false, rendering = false, pending = false;
+  let app = null;          // {renderScene, getCamera} handed in by renderScene()
+
+  const hex = (c) => '#' + (c || [0.6, 0.6, 0.6]).slice(0, 3).map(v =>
+    Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
+  const esc = (t) => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+  // value literal of param("name", <value>, ...) on a script line
+  const reFor = (name) => new RegExp('(param\\(\\s*([\'"])' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+    '\\2\\s*,\\s*)(-?\\d+(?:\\.\\d*)?(?:[eE][-+]?\\d+)?)');
+  function fmt(v, step) {
+    const d = step >= 1 ? 0 : Math.min(6, Math.max(0, Math.ceil(-Math.log10(step))));
+    return Number(v).toFixed(d);
+  }
+  function stepOf(p) {
+    if (p.step) return p.step;
+    const span = Math.abs(p.hi - p.lo) || 1;
+    return span >= 50 ? 1 : Math.pow(10, Math.floor(Math.log10(span / 100)));
+  }
+
+  async function rerender() {
+    if (rendering) { pending = true; return; }
+    rendering = true;
+    try { await app.renderScene(); } finally { rendering = false; }
+    if (pending) { pending = false; rerender(); }
+  }
+
+  function setParam(p, v) {
+    const ln = p.line - 1;
+    const text = cm.getLine(ln);
+    if (text == null) return false;
+    const re = reFor(p.name);
+    const m = re.exec(text);
+    if (!m) return false;
+    const newText = text.replace(re, (all, pre, q, num) => pre + v);
+    if (newText === text) return true;
+    cm.replaceRange(newText, { line: ln, ch: 0 }, { line: ln, ch: text.length });
+    return true;
+  }
+
+  function buildPanel() {
+    let h = '';
+    if (parts.length) {
+      h += '<div class="asm-h"><span>Assembly</span><label title="Show part names in the 3D view">' +
+        '<input type="checkbox" id="asm-names"' + (showNames ? ' checked' : '') + '>names</label></div>';
+      for (const p of parts) h += '<div class="asm-part"><span class="asm-sw" style="background:' + hex(p.color) +
+        '"></span><span>' + esc(p.name) + '</span></div>';
+    }
+    if (params.length) {
+      h += '<div class="' + (parts.length ? 'asm-sec' : '') + '"><div class="asm-h"><span>Parameters</span></div>';
+      params.forEach((p, i) => {
+        const st = stepOf(p);
+        h += '<div class="asm-prm"><div class="asm-prm-top"><span>' + esc(p.name) + '</span><span id="asm-pv-' + i + '">' +
+          fmt(p.value, st) + '</span></div><input type="range" id="asm-pr-' + i + '" min="' + p.lo + '" max="' + p.hi +
+          '" step="' + st + '" value="' + p.value + '"></div>';
+      });
+      h += '</div>';
+    }
+    panel.innerHTML = h;
+    panel.style.display = h ? 'block' : 'none';
+    const cb = document.getElementById('asm-names');
+    if (cb) cb.addEventListener('change', () => {
+      showNames = cb.checked;
+      try { localStorage.setItem('sp-asm-names', showNames ? '1' : '0'); } catch (e) {}
+      buildLabels();
+    });
+    params.forEach((p, i) => {
+      const r = document.getElementById('asm-pr-' + i);
+      const out = document.getElementById('asm-pv-' + i);
+      if (!r) return;
+      if (!reFor(p.name).test(cm.getLine(p.line - 1) || '')) {
+        r.disabled = true;
+        r.title = 'The value in this param() line is not a plain number, so the slider cannot change it';
+      }
+      r.addEventListener('pointerdown', () => { dragging = true; });
+      const done = () => { dragging = false; };
+      r.addEventListener('pointerup', done);
+      r.addEventListener('pointercancel', done);
+      r.addEventListener('input', () => {
+        const v = fmt(r.value, stepOf(p));
+        out.textContent = v;
+        p.value = Number(v);
+        if (setParam(p, v)) rerender();
+      });
+      // the slider handles its own arrow keys; keep them from the viewer's shortcuts
+      r.addEventListener('keydown', (e) => { e.stopPropagation(); });
+    });
+  }
+
+  function buildLabels() {
+    labels.innerHTML = '';
+    if (!showNames) return;
+    for (const p of parts) {
+      const el = document.createElement('div');
+      el.className = 'asm-lbl';
+      el.textContent = p.name;
+      el.style.borderLeft = '4px solid ' + hex(p.color);
+      labels.appendChild(el);
+      p.el = el;
+    }
+  }
+
+  window.asmAfterRender = function (data, hooks) {
+    if (hooks) app = hooks;
+    const byName = new Map();
+    for (const m of data.meshes || []) {
+      if (!m.part_name || !m.vertices || !m.vertices.length) continue;
+      let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const v of m.vertices) for (let k = 0; k < 3; k++) { if (v[k] < lo[k]) lo[k] = v[k]; if (v[k] > hi[k]) hi[k] = v[k]; }
+      byName.set(m.part_name, { name: m.part_name, color: m.color, centre: [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), el: null });
+    }
+    parts = [...byName.values()];
+    const newParams = data.params || [];
+    const key = JSON.stringify(newParams.map(p => [p.name, p.line, p.lo, p.hi, p.step]));
+    const partKey = JSON.stringify(parts.map(p => [p.name, p.color]));
+    if (dragging && key === paramKey && partKey === panel.dataset.parts) {
+      params.forEach((p, i) => { p.line = newParams[i].line; });     // keep the slider being dragged alive
+    } else {
+      params = newParams;
+      paramKey = key;
+      panel.dataset.parts = partKey;
+      buildPanel();
+    }
+    buildLabels();
+  };
+
+  let v3 = null;
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!showNames || !parts.length || !app || typeof THREE === 'undefined') return;
+    const camera = app.getCamera();
+    if (!v3) v3 = new THREE.Vector3();
+    const w = pane.clientWidth, h = pane.clientHeight;
+    for (const p of parts) {
+      if (!p.el) continue;
+      v3.set(p.centre[0], p.centre[1], p.centre[2]).project(camera);
+      const off = v3.z > 1 || v3.z < -1;
+      p.el.style.display = off ? 'none' : 'block';
+      if (!off) {
+        p.el.style.left = ((v3.x + 1) / 2 * w) + 'px';
+        p.el.style.top = ((1 - v3.y) / 2 * h) + 'px';
+      }
+    }
+  }
+  tick();
 })();
 </script>
 
