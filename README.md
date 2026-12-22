@@ -246,7 +246,7 @@ asm = assembly(base, leaf, pin)
 show(asm)
 ```
 
-`part()` takes another script or a solid, `joint()` lines up a face, edge or point of one part with another, and `param()` adds a slider that changes the number in the script. `interference(asm)` returns any clashes, `bom(asm)` prints a parts list with masses, and `export_step(asm, "x.step")` writes one STEP file with a named solid per part. Joints are applied in order, one after another; there is no simultaneous constraint solver. See the [assemblies guide](docs/assemblies_guide.pdf).
+`part()` takes another script or a solid, `joint()` lines up a face, edge or point of one part with another, and `param()` adds a slider that changes the number in the script. Drag it, or click its name and use the arrow keys (Shift for ten steps, Ctrl, or Option on a Mac, for a tenth). `joint("path", (ball, [0, 0, 0]), (ring, points), distance=d)` moves a part along a curve, and a ball rolls as it goes. `interference(asm)` returns any clashes, `bom(asm)` prints a parts list with masses, and `export_step(asm, "x.step")` writes one STEP file with a named solid per part. Joints are applied in order, one after another; there is no simultaneous constraint solver. See the [assemblies guide](docs/assemblies_guide.pdf).
 
 ### Mould parting line
 `parting_line(shape, direction)` finds the parting line of a two-half mould that opens along `direction`, from the exact surfaces. `show()` draws it as a thick line in its own colour, with a legend entry and a toolbar toggle.
@@ -332,7 +332,7 @@ The packaged app keeps its settings and log (`SanPyCADM.log`) in `~/Library/Appl
 
 ## Documentation
 
-- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 132 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
+- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 135 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
 - **Find function** palette in the app (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>), and `brep_function_reference_guide.pdf` in this repo
 - **[YouTube channel](https://www.youtube.com/@sanjeevprabhakar3837/videos)**: step-by-step modeling sessions; the finished models are in the [Examples](#examples-and-video-tutorials) dropdown
 - Hover the **build123d ready** badge in the status bar to see the build123d and OpenCASCADE versions

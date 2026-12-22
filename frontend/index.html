@@ -4147,10 +4147,116 @@ function buildFeatureEdgeGeometry(polylines) {
   return geo;
 }
 
-function showMeshes(meshes, partingLines) {
-  clearScene();
+// ---------------------------------------------------------------------
+// Assemblies: a param() slider only moves parts, so the meshes already on
+// screen are moved instead of being fetched again. Each part's vertices,
+// normals and edges are kept as they came with the last full render, and
+// worked out from those every time (so nothing drifts).
+// ---------------------------------------------------------------------
+let asmShown = null;       // {sig, code} of the last full render, null = can't move parts
+// the script without the numbers in its param() lines
+function asmCodeKey(params) {
+  const lines = cm.getValue().split('\n');
+  for (const p of params || []) {
+    if (lines[p.line - 1] != null) lines[p.line - 1] = lines[p.line - 1].replace(/(param\([^,]*,\s*)-?[\d.eE+-]+/, '$1#');
+  }
+  return lines.join('\n');
+}
+function asmRemember(data) {
+  asmShown = data.asm_sig && data.asm_place && data.asm_place.length
+    ? { sig: data.asm_sig, params: data.params || [], code: asmCodeKey(data.params) } : null;
+  if (!asmShown) return;
+  for (const c of meshGroup.children) {
+    const i = c.userData.asmIndex;
+    if (i == null) continue;
+    const M = data.asm_place[i];
+    c.userData.asmRest = { M, at: JSON.stringify(M) };
+  }
+}
+function asmCanMove() {
+  return !!asmShown && asmShown.code === asmCodeKey(asmShown.params);
+}
+function asmMoveArray(src, R, t) {
+  const out = new Float32Array(src.length);
+  for (let i = 0; i < src.length; i += 3) {
+    const x = src[i], y = src[i + 1], z = src[i + 2];
+    for (let k = 0; k < 3; k++) out[i + k] = R[k][0] * x + R[k][1] * y + R[k][2] * z + t[k];
+  }
+  return out;
+}
+function asmApplyMoves(moves) {
+  for (const c of [...meshGroup.children]) {        // overlaps shown for the old position
+    if (!c.userData.asmClash) continue;
+    c.geometry.dispose(); c.material.dispose(); meshGroup.remove(c);
+  }
+  let moved = false;
+  for (const c of meshGroup.children) {
+    const u = c.userData, M1 = u.asmIndex == null ? null : moves[u.asmIndex];
+    if (!M1 || !u.asmRest) continue;
+    const key = JSON.stringify(M1);
+    if (key === u.asmRest.at) continue;
+    u.asmRest.at = key;
+    moved = true;
+    const geo = c.geometry, r = u.asmRest;
+    if (!r.pos) {
+      r.pos = geo.getAttribute('position').array;
+      r.nor = c.isMesh && geo.getAttribute('normal') ? geo.getAttribute('normal').array : null;
+      r.pts = u.edgeCurves ? u.edgeCurves.pts : null;
+    }
+    // new placement x inverse of the one the vertices came with (rigid)
+    const M0 = r.M, R = [0, 1, 2].map(i => [0, 1, 2].map(j =>
+      M1[i][0] * M0[j][0] + M1[i][1] * M0[j][1] + M1[i][2] * M0[j][2]));
+    const t = [0, 1, 2].map(i => M1[i][3] - R[i][0] * M0[0][3] - R[i][1] * M0[1][3] - R[i][2] * M0[2][3]);
+    geo.setAttribute('position', new THREE.BufferAttribute(asmMoveArray(r.pos, R, t), 3));
+    if (r.nor) geo.setAttribute('normal', new THREE.BufferAttribute(asmMoveArray(r.nor, R, [0, 0, 0]), 3));
+    if (r.pts) u.edgeCurves = { pts: asmMoveArray(r.pts, R, t), starts: u.edgeCurves.starts };
+    geo.computeBoundingSphere();
+    geo.boundingBox = null;
+  }
+  if (!moved) return;
   clearMeasureMarkers();
   updateMeasurePanel();
+  // highlights belong to the old position: draw the selected ones again
+  setFaceHover(null, -1);
+  setEdgeHover(null);
+  if (faceSelected) setFaceSelected(faceSelected.mesh, faceSelected.face);
+  if (edgeSelected) setEdgeSelected(edgeSelected.mesh, edgeSelected.edge);
+  updateSceneRadius();
+}
+// middle of each part as it stands now: {asm index: [x, y, z]}
+function asmPartCentres() {
+  const out = {};
+  for (const c of meshGroup.children) {
+    if (!c.isMesh || c.userData.asmIndex == null) continue;
+    c.geometry.computeBoundingBox();
+    out[c.userData.asmIndex] = c.geometry.boundingBox.getCenter(new THREE.Vector3()).toArray();
+  }
+  return out;
+}
+// While a slider is dragged: asks only for the parts' new positions. False
+// when that isn't enough (the script now shows something else).
+async function asmDragMove() {
+  if (!asmCanMove() || kernelRestartPromise) return false;
+  try {
+    const resp = await fetch('/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: cm.getValue(), script_path: savedPath || undefined,
+        asm_sig: asmShown.sig, asm_drag: true, ...getDisplayToleranceOverrides() })
+    });
+    const data = await resp.json();
+    if (data.error || data.paused_line || !data.asm_moves || !asmShown) return false;
+    asmApplyMoves(data.asm_moves);
+    return true;
+  } catch (e) { return false; }
+}
+
+function showMeshes(meshes, partingLines, keep) {
+  if (!keep) {
+    clearScene();
+    clearMeasureMarkers();
+    updateMeasurePanel();
+  }
   const showEdges = edgesToggle.checked;
   for (const m of meshes) {
     const geo = new THREE.BufferGeometry();
@@ -4218,6 +4324,9 @@ function showMeshes(meshes, partingLines) {
     // requiring it typed into the 'var' field by hand every time you
     // switch which shape (sol1, sol2, ...) you're picking from.
     mesh.userData.sourceVar = m.source_var || null;
+    mesh.userData.isShape = true;
+    mesh.userData.asmIndex = m.asm_index;
+    mesh.userData.asmClash = !!m.asm_clash;
     meshGroup.add(mesh);
 
     // REAL edges (this shape's actual B-rep curve geometry -- see
@@ -4247,6 +4356,8 @@ function showMeshes(meshes, partingLines) {
     // Edges' Edges mode raycasts against THIS overlay, not the solid
     // mesh) reads it from here.
     edgeLines.userData.sourceVar = m.source_var || null;
+    edgeLines.userData.asmIndex = m.asm_index;
+    edgeLines.userData.asmClash = !!m.asm_clash;
     meshGroup.add(edgeLines);
   }
   updateSceneRadius();
@@ -9548,7 +9659,8 @@ async function renderScene(opts) {
     const resp = await fetch('/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, start_line: startLine || undefined, script_path: savedPath || undefined, ...getDisplayToleranceOverrides() })
+      body: JSON.stringify({ code, start_line: startLine || undefined, script_path: savedPath || undefined,
+        asm_sig: opts && opts.asmMove && asmCanMove() ? asmShown.sig : undefined, ...getDisplayToleranceOverrides() })
     });
     const data = await resp.json();
     updateKernelStatus(data.persisted_vars);
@@ -9576,10 +9688,17 @@ async function renderScene(opts) {
       // success branch below already logs data.echo for the normal case.
       for (const e of data.echo || []) logLine(e, 'echo');
     } else {
-      setStatus('ok', `${data.meshes.length} object(s)`);
       setDebugMeshMarks(data.debug_mesh_markers);
-      showMeshes(data.meshes, data.parting_lines);
-      try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, getCamera: () => camera }); } catch (e) { console.error('assembly panel', e); }   // assemblies
+      if (data.asm_moves) {
+        asmApplyMoves(data.asm_moves);
+        if (data.meshes.length) showMeshes(data.meshes, null, true);
+      } else {
+        showMeshes(data.meshes, data.parting_lines);
+        asmRemember(data);
+      }
+      const nObjects = meshGroup.children.filter((c) => c.userData.isShape).length;
+      setStatus('ok', `${nObjects} object(s)`);
+      try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, dragMove: asmDragMove, partCentres: asmPartCentres, getCamera: () => camera }); } catch (e) { console.error('assembly panel', e); }   // assemblies
       // A fresh render means the Drawing tab's own cached sheet (if any)
       // is now for STALE geometry -- see openDrawingTab()'s own
       // drawingLoaded check further down for why this is the one place
@@ -9592,10 +9711,10 @@ async function renderScene(opts) {
       // refresh the highlight positions against the new geometry rather
       // than leaving stale ones from before this render.
       updateProbeHighlight();
-      if (data.meshes.length === 0) {
+      if (nObjects === 0) {
         logLine('Rendered with 0 visible objects.', 'info');
       } else {
-        logLine(`Rendered ${data.meshes.length} object(s).`, 'info');
+        logLine(`Rendered ${nObjects} object(s).`, 'info');
       }
       for (const w of data.warnings || []) logLine(w, 'warn');
       for (const e of data.echo || []) logLine(e, 'echo');
@@ -13091,12 +13210,15 @@ renderScene();
     background:var(--float-bg); color:var(--text); border:1px solid var(--float-line); border-radius:10px;
     box-shadow:var(--shadow); font-size:12px; padding:6px 10px 8px; user-select:none;
     backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
-  #asm-panel .asm-h { display:flex; align-items:center; justify-content:space-between; font-weight:600; margin-bottom:4px; }
+  #asm-panel .asm-h { display:flex; align-items:center; justify-content:space-between; gap:14px; font-weight:600; margin-bottom:4px; }
   #asm-panel .asm-h label { font-weight:400; display:flex; align-items:center; gap:4px; cursor:pointer; }
   #asm-panel .asm-part { display:flex; align-items:center; gap:7px; line-height:19px; }
   #asm-panel .asm-sw { width:11px; height:11px; border-radius:3px; flex:none; border:1px solid rgba(0,0,0,.25); }
   #asm-panel .asm-sec { margin-top:6px; padding-top:5px; border-top:1px solid var(--float-line); }
-  #asm-panel .asm-prm { margin-top:3px; }
+  #asm-panel .asm-prm { margin:3px -5px 0; padding:1px 5px; border-radius:5px; cursor:pointer; }
+  #asm-panel .asm-prm.active { background:rgba(91,140,255,.16); }
+  #asm-panel .asm-prm input:focus { outline:none; }
+  #asm-panel .asm-keys { margin-top:4px; font-size:10.5px; opacity:.65; white-space:nowrap; }
   #asm-panel .asm-prm-top { display:flex; justify-content:space-between; gap:8px; }
   #asm-panel .asm-prm-top span:last-child { font-family:"SF Mono", Menlo, Consolas, monospace; }
   #asm-panel input[type=range] { width:100%; margin:2px 0 0; }
@@ -13116,8 +13238,8 @@ renderScene();
   pane.appendChild(labels);
   pane.appendChild(panel);
 
-  let showNames = true;
-  try { showNames = localStorage.getItem('sp-asm-names') !== '0'; } catch (e) {}
+  let showNames = false;   // off unless asked for: the colours in the panel tell the parts apart
+  try { showNames = localStorage.getItem('sp-asm-names') === '1'; } catch (e) {}
   let parts = [];          // [{name, color, centre:[x,y,z], el}]
   let params = [];         // param() sliders from the last render
   let paramKey = '';
@@ -13141,11 +13263,22 @@ renderScene();
     return span >= 50 ? 1 : Math.pow(10, Math.floor(Math.log10(span / 100)));
   }
 
+  // While the slider is held only the parts move; letting go runs the whole
+  // script once more (checks such as interference(), printed values).
+  let settle = false;
   async function rerender() {
     if (rendering) { pending = true; return; }
     rendering = true;
-    try { await app.renderScene(); } finally { rendering = false; }
+    try {
+      if (dragging && await app.dragMove()) { settle = true; moveLabels(); }
+      else { settle = false; await app.renderScene({ asmMove: true }); }
+    } finally { rendering = false; }
     if (pending) { pending = false; rerender(); }
+    else if (settle && !dragging) { rerender(); }
+  }
+  function moveLabels() {
+    const c = app.partCentres();
+    for (const p of parts) if (c[p.index]) p.centre = c[p.index];
   }
 
   function setParam(p, v) {
@@ -13161,11 +13294,71 @@ renderScene();
     return true;
   }
 
+  // Arrow keys: step the slider used last (or the first one), also while the
+  // mouse is over the 3D view. Text fields and the editor keep their arrows.
+  // Holding a key works like dragging: the full run comes when the keys rest.
+  let activeName = null, keyTimer = null;
+  const isMac = /Mac/.test(navigator.platform);
+  function activeIndex() {
+    const i = params.findIndex((p) => p.name === activeName);
+    return i >= 0 ? i : (params.length ? 0 : -1);
+  }
+  function markActive() {
+    const k = activeIndex();
+    params.forEach((p, i) => {
+      const r = document.getElementById('asm-pr-' + i);
+      if (r) r.closest('.asm-prm').classList.toggle('active', i === k);
+    });
+  }
+  // shown value: a fine step may have more decimals than the slider's own
+  function valueText(p) {
+    const s = fmt(p.value, stepOf(p));
+    return Math.abs(Number(s) - p.value) > 1e-9 ? String(Number(p.value.toFixed(8))) : s;
+  }
+  function keysDone() {
+    clearTimeout(keyTimer);
+    keyTimer = null;
+    dragging = false;
+    if (settle) rerender();
+  }
+  document.addEventListener('keydown', (e) => {
+    const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!dir || e.metaKey || e.defaultPrevented || !params.length || !app) return;
+    const t = e.target, own = panel.contains(t);
+    if (!own && t && t.closest && t.closest('input, textarea, select, [contenteditable], .CodeMirror')) return;
+    const i = activeIndex(), r = document.getElementById('asm-pr-' + i);
+    if (!r || r.disabled) return;
+    if (!own) {                        // not when something covers the panel (sketcher, drawing, a dialog)
+      const b = r.getBoundingClientRect();
+      if (!b.width || !panel.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const p = params[i], st = stepOf(p) * (e.shiftKey ? 10 : (e.ctrlKey || e.altKey) ? 0.1 : 1);
+    const v = Number(Math.min(p.hi, Math.max(p.lo, p.value + dir * st)).toFixed(8));
+    if (v === p.value) return;
+    p.value = v;
+    r.step = 'any';                    // the slider's own step would round a fine value
+    r.value = v;
+    document.getElementById('asm-pv-' + i).textContent = valueText(p);
+    clearTimeout(keyTimer);
+    keyTimer = null;
+    dragging = true;
+    if (setParam(p, valueText(p))) rerender();
+  }, true);
+  document.addEventListener('keyup', (e) => {
+    if (!dragging || !/^Arrow/.test(e.key)) return;
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(keysDone, 400);      // several taps in a row count as one move
+  }, true);
+  window.addEventListener('blur', () => { if (dragging) keysDone(); });
+
   function buildPanel() {
+    const had = document.activeElement && panel.contains(document.activeElement) && /^asm-pr-/.test(document.activeElement.id);
     let h = '';
     if (parts.length) {
       h += '<div class="asm-h"><span>Assembly</span><label title="Show part names in the 3D view">' +
-        '<input type="checkbox" id="asm-names"' + (showNames ? ' checked' : '') + '>names</label></div>';
+        '<input type="checkbox" id="asm-names"' + (showNames ? ' checked' : '') + '>show names</label></div>';
       for (const p of parts) h += '<div class="asm-part"><span class="asm-sw" style="background:' + hex(p.color) +
         '"></span><span>' + esc(p.name) + '</span></div>';
     }
@@ -13173,10 +13366,12 @@ renderScene();
       h += '<div class="' + (parts.length ? 'asm-sec' : '') + '"><div class="asm-h"><span>Parameters</span></div>';
       params.forEach((p, i) => {
         const st = stepOf(p);
-        h += '<div class="asm-prm"><div class="asm-prm-top"><span>' + esc(p.name) + '</span><span id="asm-pv-' + i + '">' +
-          fmt(p.value, st) + '</span></div><input type="range" id="asm-pr-' + i + '" min="' + p.lo + '" max="' + p.hi +
-          '" step="' + st + '" value="' + p.value + '"></div>';
+        h += '<div class="asm-prm" title="Click the name, then use the arrow keys"><div class="asm-prm-top"><span>' + esc(p.name) + '</span><span id="asm-pv-' + i + '">' +
+          valueText(p) + '</span></div><input type="range" id="asm-pr-' + i + '" min="' + p.lo + '" max="' + p.hi +
+          '" step="any" value="' + p.value + '"></div>';
       });
+      h += '<div class="asm-keys" title="Arrow keys change the highlighted value by one step. With Shift: 10 steps. With ' +
+        (isMac ? 'Option' : 'Ctrl') + ': a tenth of a step.">\u2190 \u2192 step \u00b7 Shift \u00d710 \u00b7 ' + (isMac ? 'Option' : 'Ctrl') + ' \u00f710</div>';
       h += '</div>';
     }
     panel.innerHTML = h;
@@ -13195,8 +13390,11 @@ renderScene();
         r.disabled = true;
         r.title = 'The value in this param() line is not a plain number, so the slider cannot change it';
       }
-      r.addEventListener('pointerdown', () => { dragging = true; });
-      const done = () => { dragging = false; };
+      const use = () => { activeName = p.name; markActive(); };
+      r.closest('.asm-prm').addEventListener('click', () => { use(); r.focus(); });
+      r.addEventListener('focus', use);
+      r.addEventListener('pointerdown', () => { r.step = stepOf(p); clearTimeout(keyTimer); dragging = true; });
+      const done = () => { dragging = false; if (settle) rerender(); };
       r.addEventListener('pointerup', done);
       r.addEventListener('pointercancel', done);
       r.addEventListener('input', () => {
@@ -13205,9 +13403,11 @@ renderScene();
         p.value = Number(v);
         if (setParam(p, v)) rerender();
       });
-      // the slider handles its own arrow keys; keep them from the viewer's shortcuts
+      // Home / End / Page keys are the slider's own; keep them from the viewer's shortcuts
       r.addEventListener('keydown', (e) => { e.stopPropagation(); });
     });
+    markActive();
+    if (had && activeIndex() >= 0) document.getElementById('asm-pr-' + activeIndex()).focus();
   }
 
   function buildLabels() {
@@ -13225,12 +13425,17 @@ renderScene();
 
   window.asmAfterRender = function (data, hooks) {
     if (hooks) app = hooks;
+    if (data.asm_moves) {
+      moveLabels();
+      (data.params || []).forEach((p, i) => { if (params[i]) params[i].line = p.line; });
+      return;
+    }
     const byName = new Map();
     for (const m of data.meshes || []) {
       if (!m.part_name || !m.vertices || !m.vertices.length) continue;
       let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (const v of m.vertices) for (let k = 0; k < 3; k++) { if (v[k] < lo[k]) lo[k] = v[k]; if (v[k] > hi[k]) hi[k] = v[k]; }
-      byName.set(m.part_name, { name: m.part_name, color: m.color, centre: [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), el: null });
+      byName.set(m.part_name, { name: m.part_name, index: m.asm_index, color: m.color, centre: [0, 1, 2].map(k => (lo[k] + hi[k]) / 2), el: null });
     }
     parts = [...byName.values()];
     const newParams = data.params || [];
