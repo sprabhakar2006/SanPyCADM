@@ -1,6 +1,8 @@
 # Builds the self-contained SanPyCADM bundles on GitHub's macOS and
 # Windows runners (PyInstaller cannot cross-compile). Push a v* tag and
-# the finished bundles are attached to a GitHub release automatically.
+# each bundle is attached to a GitHub release as soon as it is built. The
+# release becomes "latest" when both are there; if a runner was not available,
+# use "Re-run failed jobs".
 
 name: Build installers
 
@@ -64,18 +66,31 @@ jobs:
           path: dist/${{ matrix.asset }}
           if-no-files-found: error
 
+      # Each platform publishes its own zip as soon as it is built, so one
+      # delayed runner does not hold back the other. The release is not marked
+      # "latest" yet: the README links need both zips.
+      - name: Publish this download
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The other platform may create the release first; then just use it.
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes --latest=false ||
+            gh release view "$TAG" > /dev/null
+          gh release upload "$TAG" "dist/${{ matrix.asset }}" --clobber
+
   release:
-    name: Attach to release
+    name: Mark as latest release
     needs: build
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*.zip
-          generate_release_notes: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --latest
