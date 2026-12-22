@@ -372,6 +372,7 @@
   }
   #face-info .fi-pre { background: #6fd6ff; }
   #face-info .fi-sel { background: #1e6fe0; }
+  #face-info .fi-pre.edge { background: #12b5f5; }
   #render-spinner {
     position: absolute; top: 12px; right: 14px; font-size: 12px; color: #555;
     background: rgba(255,255,255,0.85); padding: 5px 10px; border-radius: 6px;
@@ -4233,7 +4234,8 @@ function showMeshes(meshes, partingLines) {
     // real Shape to draw edges from at all -- the raw openscad
     // mesh-bridge escape hatch, or the rare shape the sampling itself
     // failed on.
-    const hasFeatureEdges = Array.isArray(m.feature_edges) && m.feature_edges.length > 0;
+    const hasFeatureEdges = Array.isArray(m.feature_edges) && m.feature_edges.some((c) => c.length > 1);
+    if (hasFeatureEdges) attachEdgeCurves(mesh, m.feature_edges);
     const edgesGeo = hasFeatureEdges
       ? buildFeatureEdgeGeometry(m.feature_edges)
       : new THREE.WireframeGeometry(geo);
@@ -4920,6 +4922,8 @@ function faceLabel(h) {
 
 function updateFaceInfo() {
   const parts = [];
+  if (edgeHover) parts.push('<span class="fi-pre edge"></span>' + edgeLabel(edgeHover));
+  if (edgeSelected) parts.push('<span class="fi-sel"></span>' + edgeLabel(edgeSelected));
   if (faceHover) parts.push('<span class="fi-pre"></span>' + faceLabel(faceHover));
   if (faceSelected) parts.push('<span class="fi-sel"></span>' + faceLabel(faceSelected));
   faceInfo.innerHTML = parts.join('&nbsp;&nbsp;&nbsp;');
@@ -4962,6 +4966,7 @@ function restoreFaceSelection() {
       if (m.isMesh && m.userData.faceRuns) { try { meshTriBVH(m); } catch (e) { console.error('face BVH failed', e); } }
     }
   }, 200);
+  restoreEdgeSelection();
   const old = faceSelected;
   faceHover = null;           // its overlay went with the old mesh
   faceSelected = null;
@@ -5106,6 +5111,14 @@ function faceUnderPointer(clientX, clientY) {
   const ndc = new THREE.Vector2(
     ((clientX - rect.left) / rect.width) * 2 - 1,
     -((clientY - rect.top) / rect.height) * 2 + 1);
+  const { mesh, tri } = nearestShapeHit(ndc);
+  if (!mesh || !mesh.userData.faceRuns) return null;   // nothing hit, or the nearest shape has no face data
+  const face = faceOfTriangle(mesh, tri);
+  return face >= 0 ? { mesh, face } : null;
+}
+
+// Nearest shape under a point of the view: { mesh, tri, dist }, mesh null if none.
+function nearestShapeHit(ndc) {
   faceRaycaster.setFromCamera(ndc, camera);
   const ray = faceRaycaster.ray;
   let mesh = null, tri = -1, bestD = Infinity;
@@ -5121,9 +5134,210 @@ function faceUnderPointer(clientX, clientY) {
     const d = _bvhPt.distanceTo(ray.origin);
     if (d < bestD) { bestD = d; mesh = m; tri = h.tri; }
   }
-  if (!mesh || !mesh.userData.faceRuns) return null;   // nothing hit, or the nearest shape has no face data
-  const face = faceOfTriangle(mesh, tri);
-  return face >= 0 ? { mesh, face } : null;
+  return { mesh, tri, dist: bestD };
+}
+
+// ---------------------------------------------------------------------
+// Edge highlighting, the same way: an edge within a few pixels of the
+// mouse wins over the face behind it. The backend's feature_edges[i] is
+// the curve of shape.edges()[i], so the edge is found here, with no
+// request, and its number is the one fillet() and the probe tools use.
+// Edges hidden behind the model are not picked. The highlight is a
+// ribbon of constant width on screen (WebGL lines are always 1 px).
+// ---------------------------------------------------------------------
+const EDGE_PICK_PX = 6;
+const EDGE_PRESELECT_COLOR = 0x12b5f5;   // stronger than the face colour: a line is thin
+let edgeHover = null;     // { mesh, edge, overlay }
+let edgeSelected = null;  // { mesh, edge, overlay, meshPos, sourceVar, curve }
+
+// Flat copy of the curves: points of edge i are pts[3*starts[i]] up to starts[i+1].
+function attachEdgeCurves(mesh, curves) {
+  const starts = new Int32Array(curves.length + 1);
+  for (let i = 0; i < curves.length; i++) starts[i + 1] = starts[i] + curves[i].length;
+  const pts = new Float32Array(3 * starts[curves.length]);
+  let k = 0;
+  for (const c of curves) for (const p of c) { pts[k++] = p[0]; pts[k++] = p[1]; pts[k++] = p[2]; }
+  mesh.userData.edgeCurves = { pts, starts };
+}
+
+function edgeCurve(mesh, edge) {
+  const { pts, starts } = mesh.userData.edgeCurves;
+  return pts.subarray(3 * starts[edge], 3 * starts[edge + 1]);
+}
+
+function edgeLabel(h) {
+  return (h.mesh.userData.sourceVar || 'shape') + '.edges()[' + h.edge + ']';
+}
+
+function makeEdgeOverlay(mesh, edge, color, widthPx, order) {
+  const c = edgeCurve(mesh, edge);
+  const nSeg = c.length / 3 - 1;
+  const here = new Float32Array(18 * nSeg), there = new Float32Array(18 * nSeg), side = new Float32Array(6 * nSeg);
+  // two triangles per segment; [this end, side], side as seen looking to the other end
+  const corners = [[0, 1], [0, -1], [1, 1], [0, 1], [1, 1], [1, -1]];
+  for (let s = 0; s < nSeg; s++) {
+    corners.forEach(([end, sd], v) => {
+      const o = 6 * s + v;
+      for (let k = 0; k < 3; k++) {
+        here[3 * o + k] = c[3 * (s + end) + k];
+        there[3 * o + k] = c[3 * (s + 1 - end) + k];
+      }
+      side[o] = sd;
+    });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(here, 3));
+  geo.setAttribute('other', new THREE.BufferAttribute(there, 3));
+  geo.setAttribute('side', new THREE.BufferAttribute(side, 1));
+  const rgb = [(color >> 16 & 255) / 255, (color >> 8 & 255) / 255, (color & 255) / 255];
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { res: { value: new THREE.Vector2(1, 1) }, w: { value: widthPx }, rgb: { value: new THREE.Vector3(...rgb) } },
+    vertexShader: `
+      attribute vec3 other; attribute float side;
+      uniform vec2 res; uniform float w;
+      void main() {
+        vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 b = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
+        const float e = 1e-4;                       // keep both ends in front of the camera
+        if (a.w < e && b.w > e) a = mix(a, b, (e - a.w) / (b.w - a.w));
+        if (b.w < e && a.w > e) b = mix(b, a, (e - b.w) / (a.w - b.w));
+        vec2 d = (b.xy / b.w - a.xy / a.w) * res;
+        float len = length(d);
+        d = len > 1e-6 ? d / len : vec2(1.0, 0.0);
+        // both corners of an end run a little past it, which closes the joints
+        vec2 off = vec2(-d.y, d.x) * side * 0.5 * w - d * 0.3 * w;
+        a.xy += off * 2.0 / res * a.w;
+        gl_Position = a;
+      }`,
+    fragmentShader: 'uniform vec3 rgb; void main() { gl_FragColor = vec4(rgb, 1.0); }',
+    side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+  });
+  const ov = new THREE.Mesh(geo, mat);
+  ov.raycast = () => {};            // never picked by any tool
+  ov.frustumCulled = false;
+  ov.renderOrder = order;
+  ov.onBeforeRender = (r) => {
+    r.getDrawingBufferSize(mat.uniforms.res.value);
+    mat.uniforms.w.value = widthPx * r.getPixelRatio();
+  };
+  mesh.add(ov);
+  return ov;
+}
+
+function dropEdgeOverlay(h) {
+  if (!h || !h.overlay) return;
+  if (h.overlay.parent) h.overlay.parent.remove(h.overlay);
+  h.overlay.geometry.dispose();
+  h.overlay.material.dispose();
+  h.overlay = null;
+}
+
+function setEdgeHover(mesh, edge) {
+  if (edgeHover ? (edgeHover.mesh === mesh && edgeHover.edge === edge) : !mesh) return;
+  dropEdgeOverlay(edgeHover);
+  edgeHover = null;
+  const isSel = edgeSelected && edgeSelected.mesh === mesh && edgeSelected.edge === edge;
+  if (mesh) edgeHover = { mesh, edge, overlay: isSel ? null : makeEdgeOverlay(mesh, edge, EDGE_PRESELECT_COLOR, 4, 999) };
+  updateFaceInfo();
+}
+
+function setEdgeSelected(mesh, edge) {
+  dropEdgeOverlay(edgeSelected);
+  edgeSelected = null;
+  if (mesh) {
+    edgeSelected = {
+      mesh, edge, overlay: makeEdgeOverlay(mesh, edge, FACE_SELECT_COLOR, 4, 990),
+      meshPos: meshGroup.children.filter((c) => c.isMesh).indexOf(mesh),
+      sourceVar: mesh.userData.sourceVar || null,
+      curve: edgeCurve(mesh, edge),
+    };
+    if (edgeHover && edgeHover.mesh === mesh && edgeHover.edge === edge) dropEdgeOverlay(edgeHover);
+  }
+  updateFaceInfo();
+}
+
+// After a re-render: keep the edge selected only if the same shape still
+// has that very curve. A fillet or cut renumbers the edges, so the number
+// alone could end up on a different edge; the curve is looked for instead.
+function restoreEdgeSelection() {
+  const old = edgeSelected;
+  dropEdgeOverlay(edgeHover); dropEdgeOverlay(edgeSelected);
+  edgeHover = null;
+  edgeSelected = null;
+  if (!old) return;
+  const m = meshGroup.children.filter((c) => c.isMesh)[old.meshPos];
+  if (!m || !m.userData.edgeCurves || (m.userData.sourceVar || null) !== old.sourceVar) return;
+  const tol = 1e-5 * Math.max(getModelMaxDim(), 1e-6);
+  const n = m.userData.edgeCurves.starts.length - 1;
+  const p = old.curve, L = p.length;
+  const same = (i) => {
+    const q = edgeCurve(m, i), M = q.length;
+    if (!M) return false;
+    // both ends and the middle (the number of points may differ)
+    for (const f of [0, 0.5, 1]) {
+      const a = 3 * Math.round(f * (L / 3 - 1)), b = 3 * Math.round(f * (M / 3 - 1));
+      if (f === 0.5 && L !== M) continue;
+      if (Math.hypot(p[a] - q[b], p[a + 1] - q[b + 1], p[a + 2] - q[b + 2]) > tol) return false;
+    }
+    return true;
+  };
+  if (old.edge < n && same(old.edge)) { setEdgeSelected(m, old.edge); return; }
+  for (let i = 0; i < n; i++) if (same(i)) { setEdgeSelected(m, i); return; }
+}
+
+// Pick Edges/Faces is open on Edges: edges light up, faces don't.
+function edgePickMode() {
+  return !drawingTabOpen && clickPickActive && probeKind === 'edges' && !dim3dActive && measureMode === 'off';
+}
+
+const _edgeMat = new THREE.Matrix4(), _edgePt = new THREE.Vector3(), _edgeNdc = new THREE.Vector3();
+function edgeUnderPointer(clientX, clientY) {
+  // while picking faces for the list, a click must mean the face
+  if (clickPickActive && probeKind === 'faces') return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const hw = rect.width / 2, hh = rect.height / 2;
+  const mx = clientX - rect.left - hw, my = hh - (clientY - rect.top);
+  camera.updateMatrixWorld();
+  const found = [];
+  for (const mesh of meshGroup.children) {
+    if (!mesh.isMesh || !mesh.visible || !mesh.userData.edgeCurves) continue;
+    const { pts, starts } = mesh.userData.edgeCurves;
+    const e = _edgeMat.copy(camera.matrixWorldInverse).multiply(mesh.matrixWorld).premultiply(camera.projectionMatrix).elements;
+    for (let i = 0; i + 1 < starts.length; i++) {
+      let bestD = EDGE_PICK_PX, bestSeg = -1, bestS = 0, bestZ = 0;
+      let ax = 0, ay = 0, aw = 0, az = 0;
+      for (let k = starts[i]; k < starts[i + 1]; k++) {
+        const x = pts[3 * k], y = pts[3 * k + 1], z = pts[3 * k + 2];
+        const bw = e[3] * x + e[7] * y + e[11] * z + e[15];
+        const bx = (e[0] * x + e[4] * y + e[8] * z + e[12]) / bw * hw - mx;
+        const by = (e[1] * x + e[5] * y + e[9] * z + e[13]) / bw * hh - my;
+        const bz = (e[2] * x + e[6] * y + e[10] * z + e[14]) / bw;
+        if (k > starts[i] && aw > 0 && bw > 0) {
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          const t = l2 > 1e-12 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+          const d = Math.hypot(ax + t * dx, ay + t * dy);
+          if (d < bestD) {
+            bestD = d; bestSeg = k - 1; bestZ = az + t * (bz - az);
+            bestS = t * aw / (bw * (1 - t) + t * aw);   // the same place along the segment in 3D
+          }
+        }
+        ax = bx; ay = by; aw = bw; az = bz;
+      }
+      if (bestSeg >= 0) found.push({ mesh, edge: i, d: bestD, z: bestZ, seg: bestSeg, s: bestS });
+    }
+  }
+  // closest on screen first; within a pixel, the one nearer the camera
+  found.sort((a, b) => (Math.round(a.d) - Math.round(b.d)) || (a.z - b.z));
+  const eps = 0.003 * getModelMaxDim();
+  for (const f of found.slice(0, 12)) {
+    const pts = f.mesh.userData.edgeCurves.pts, o = 3 * f.seg;
+    _edgePt.set(pts[o] + f.s * (pts[o + 3] - pts[o]), pts[o + 1] + f.s * (pts[o + 4] - pts[o + 1]),
+      pts[o + 2] + f.s * (pts[o + 5] - pts[o + 2])).applyMatrix4(f.mesh.matrixWorld);
+    _edgeNdc.copy(_edgePt).project(camera);
+    const hit = nearestShapeHit(new THREE.Vector2(_edgeNdc.x, _edgeNdc.y));
+    if (!hit.mesh || hit.dist >= _edgePt.distanceTo(faceRaycaster.ray.origin) - eps) return f;
+  }
+  return null;
 }
 
 // Hover: at most one raycast per animation frame, none while a mouse
@@ -5133,8 +5347,11 @@ function runFaceHover() {
   faceHoverQueued = false;
   const p = faceHoverPending;
   faceHoverPending = null;
-  if (!p || p.buttons !== 0 || !faceHighlightAllowed()) { setFaceHover(null, -1); return; }
-  const h = faceUnderPointer(p.x, p.y);
+  const faces = faceHighlightAllowed();
+  const idle = !p || p.buttons !== 0;
+  const ed = !idle && (faces || edgePickMode()) ? edgeUnderPointer(p.x, p.y) : null;
+  setEdgeHover(ed ? ed.mesh : null, ed ? ed.edge : -1);
+  const h = idle || ed || !faces ? null : faceUnderPointer(p.x, p.y);
   setFaceHover(h ? h.mesh : null, h ? h.face : -1);
 }
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -5144,6 +5361,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 });
 renderer.domElement.addEventListener('pointerleave', () => {
   faceHoverPending = null;
+  setEdgeHover(null, -1);
   setFaceHover(null, -1);
 });
 
@@ -5157,14 +5375,17 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!start || start.button !== 0) return;
   if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return; // a drag/orbit
   if (!faceHighlightAllowed()) return;
-  const h = faceUnderPointer(e.clientX, e.clientY);
+  const ed = edgeUnderPointer(e.clientX, e.clientY);
+  setEdgeSelected(ed ? ed.mesh : null, ed ? ed.edge : -1);
+  const h = ed ? null : faceUnderPointer(e.clientX, e.clientY);
   setFaceSelected(h ? h.mesh : null, h ? h.face : -1);
 });
 window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !faceSelected) return;
+  if (e.key !== 'Escape' || !(faceSelected || edgeSelected)) return;
   const t = e.target;
   if (t && t.closest && t.closest('.CodeMirror, input, textarea, select')) return;
   e.preventDefault();   // macOS: an Escape left alone exits full screen
+  setEdgeSelected(null, -1);
   setFaceSelected(null, -1);
 });
 
@@ -7047,6 +7268,7 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
   // a plain show(x)).
   let point;
   let detectedVar = null;
+  let litEdge = null;     // the edge highlighted under the mouse
   if (probeKind === 'faces') {
     const hit = pickFaceHit(ndc);
     if (!hit) {
@@ -7056,17 +7278,25 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
     point = hit.point;
     detectedVar = hit.sourceVar;
   } else {
-    const edge = pickEdge(ndc);
-    if (!edge) {
+    litEdge = edgeUnderPointer(e.clientX, e.clientY);
+    const edge = litEdge ? null : pickEdge(ndc);
+    if (!edge && !litEdge) {
       probeListStatus.textContent = 'No edge under the click -- try again, closer to an edge line.';
       return;
     }
-    point = {
-      x: (edge.a.x + edge.b.x) / 2,
-      y: (edge.a.y + edge.b.y) / 2,
-      z: (edge.a.z + edge.b.z) / 2,
-    };
-    detectedVar = edge.sourceVar;
+    if (litEdge) {
+      const c = edgeCurve(litEdge.mesh, litEdge.edge), k = (c.length / 3 - 1) / 2;
+      const i = 3 * Math.floor(k), j = 3 * Math.ceil(k);
+      point = { x: (c[i] + c[j]) / 2, y: (c[i + 1] + c[j + 1]) / 2, z: (c[i + 2] + c[j + 2]) / 2 };
+      detectedVar = litEdge.mesh.userData.sourceVar;
+    } else {
+      point = {
+        x: (edge.a.x + edge.b.x) / 2,
+        y: (edge.a.y + edge.b.y) / 2,
+        z: (edge.a.z + edge.b.z) / 2,
+      };
+      detectedVar = edge.sourceVar;
+    }
   }
 
   let varName;
@@ -7138,7 +7368,10 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
       // off in one click risks silently deleting far more than intended
       // when only one edge in it was actually wrong; use the Idx field's
       // Remove button, or individual non-loop clicks/chips, for that.
-      const idx = data.indices[0];
+      // the lit edge's own number, as long as the variable still is that shape
+      const idx = litEdge && detectedVar === varName && data.total === litEdge.mesh.userData.edgeCurves.starts.length - 1
+        ? litEdge.edge : data.indices[0];
+      data.indices = [idx];
       const alreadyIn = currentList().some((e) => e.var === varName && e.idx === idx);
       if (alreadyIn) {
         removeFromList(currentListName(), idx, varName);
@@ -7328,6 +7561,20 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     if (!hit) { hideProbeHoverTip(); return; }
     point = hit.point;
   } else {
+    const lit = edgeUnderPointer(e.clientX, e.clientY);
+    if (lit) {
+      // highlighted by runFaceHover(); only the number is shown here
+      ++hoverToken;
+      hoverInFlight = false;
+      hoverLastPoint = null;
+      clearProbeHoverHighlight();
+      const v = lit.mesh.userData.sourceVar || probeVarInput.value.trim();
+      const listed = currentList().some((x) => x.var === v && x.idx === lit.edge);
+      probeHoverTip.textContent = `Edge ${lit.edge}` + (listed ? (probeLoopToggle.checked ? ' (in list)' : ' (in list -- click to remove)') : '');
+      positionProbeHoverTip(e.clientX, e.clientY);
+      probeHoverTip.style.display = 'block';
+      return;
+    }
     const edge = pickEdge(ndc);
     if (!edge) { hideProbeHoverTip(); return; }
     point = new THREE.Vector3(
