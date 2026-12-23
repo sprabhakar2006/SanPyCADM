@@ -232,7 +232,7 @@ s10 = fillet_ball(s10, e4, 1)
 **Tree** in the toolbar lists the script as modelling steps. Click a step to go to its line, type a new number (a fillet radius, an extrude height) to change it in the script and re-render, show the model as it was at that step, or switch the step off and on. The script stays the only copy of the model: the tree just reads and edits it. In the 2D sketcher, **Properties > Shape dimensions** lists an outline's side lengths and fillet radii so you can change them after drawing. See the [feature tree and sketch editing guide](docs/feature_tree_and_sketch_editing_guide.pdf).
 
 ### Draft and holes
-`draft(solid, faces, angle)` tilts walls so a part can leave its mould; `pull=` sets the direction and `neutral=` the height that keeps its size. `hole(solid, points, size="M6")` drills holes straight into a face, by diameter or ISO metric size (M1.6 to M24), through or blind, with an optional counterbore, countersink or cut thread. See the [draft and hole guide](docs/draft_and_hole_guide.pdf).
+`draft(solid, faces, angle)` tilts walls so a part can leave its mould; `pull=` sets the direction and `neutral=` the height that keeps its size. It works on flat, round and conical walls, including those of `swp()` and `linear_extrude()` solids. `hole(solid, points, size="M6")` drills holes straight into a face, by diameter or ISO metric size (M1.6 to M24), through or blind, with an optional counterbore, countersink or cut thread. See the [draft and hole guide](docs/draft_and_hole_guide.pdf).
 
 ### Assemblies
 ```python
@@ -332,7 +332,7 @@ The packaged app keeps its settings and log (`SanPyCADM.log`) in `~/Library/Appl
 
 ## Documentation
 
-- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 135 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
+- [Modelling guide](docs/SanPyCADM_modelling_guide.pdf): 136 pages, from a first part to assemblies, with worked examples and nine step-by-step projects
 - **Find function** palette in the app (<kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>), and `brep_function_reference_guide.pdf` in this repo
 - **[YouTube channel](https://www.youtube.com/@sanjeevprabhakar3837/videos)**: step-by-step modeling sessions; the finished models are in the [Examples](#examples-and-video-tutorials) dropdown
 - Hover the **build123d ready** badge in the status bar to see the build123d and OpenCASCADE versions
