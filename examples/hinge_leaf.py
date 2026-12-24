@@ -1,6 +1,6 @@
 # Hinge moving leaf (part of hinge_assembly.py)
 # leaf_outline comes from the 2D sketch (hinge_leaf.py.sketch.json)
-plate = translate([0, 0, -1.5], linear_extrude(polygon(leaf_outline), h=3))
+plate = translate([0, 0, -4.5], linear_extrude(polygon(leaf_outline), h=3))
 knuckle = translate([0, 12.5, 0], rotate([-90, 0, 0], cylinder(r=4, h=15)))
 leaf = union(swp(plate), swp(knuckle))
 gap1 = translate([0, -1, 0], rotate([-90, 0, 0], cylinder(r=4.5, h=13.5)))
