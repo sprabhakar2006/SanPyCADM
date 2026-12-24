@@ -239,9 +239,9 @@ s10 = fillet_ball(s10, e4, 1)
 base = part("hinge_base.py", material="steel")
 leaf = part("hinge_leaf.py", material="aluminium")
 pin = part(rotate([-90, 0, 0], cylinder(r=2, h=40)), material="brass")
-a = param("hinge angle", 40, 0, 180)                          # a slider in the viewer
+a = param("hinge angle", 90, 0, 180)                          # a slider in the viewer
 joint("fixed", pin.edges()[2], base.edges()[4])
-joint("revolute", leaf.faces()[5], pin.faces()[0], angle=a)
+joint("revolute", leaf.faces()[23], pin.faces()[0], angle=a)
 asm = assembly(base, leaf, pin)
 show(asm)
 ```
