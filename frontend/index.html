@@ -4236,19 +4236,25 @@ function asmPartCentres() {
 // While a slider is dragged: asks only for the parts' new positions. False
 // when that isn't enough (the script now shows something else).
 async function asmDragMove() {
-  if (!asmCanMove() || kernelRestartPromise) return false;
+  const moves = await asmGetMoves(cm.getValue());
+  if (!moves || !asmShown) return false;
+  asmApplyMoves(moves);
+  return true;
+}
+// the parts' positions for this version of the script, or null
+async function asmGetMoves(code) {
+  if (!asmCanMove() || kernelRestartPromise) return null;
   try {
     const resp = await fetch('/render', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: cm.getValue(), script_path: savedPath || undefined,
+      body: JSON.stringify({ code, script_path: savedPath || undefined,
         asm_sig: asmShown.sig, asm_drag: true, ...getDisplayToleranceOverrides() })
     });
     const data = await resp.json();
-    if (data.error || data.paused_line || !data.asm_moves || !asmShown) return false;
-    asmApplyMoves(data.asm_moves);
-    return true;
-  } catch (e) { return false; }
+    if (data.error || data.paused_line || !data.asm_moves) return null;
+    return data.asm_moves;
+  } catch (e) { return null; }
 }
 
 function showMeshes(meshes, partingLines, keep) {
@@ -9698,7 +9704,10 @@ async function renderScene(opts) {
       }
       const nObjects = meshGroup.children.filter((c) => c.userData.isShape).length;
       setStatus('ok', `${nObjects} object(s)`);
-      try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, dragMove: asmDragMove, partCentres: asmPartCentres, getCamera: () => camera }); } catch (e) { console.error('assembly panel', e); }   // assemblies
+      try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, dragMove: asmDragMove, partCentres: asmPartCentres, getCamera: () => camera,
+        canMove: asmCanMove, getMoves: asmGetMoves, applyMoves: asmApplyMoves, log: logLine,
+        fileName: () => savedPath ? savedPath.split(/[\\/]/).pop().replace(/\.py$/i, '') : 'animation',
+        draw: () => { renderer.render(scene, camera); return renderer.domElement; } }); } catch (e) { console.error('assembly panel', e); }   // assemblies
       // A fresh render means the Drawing tab's own cached sheet (if any)
       // is now for STALE geometry -- see openDrawingTab()'s own
       // drawingLoaded check further down for why this is the one place
@@ -13222,6 +13231,21 @@ renderScene();
   #asm-panel .asm-prm-top { display:flex; justify-content:space-between; gap:8px; }
   #asm-panel .asm-prm-top span:last-child { font-family:"SF Mono", Menlo, Consolas, monospace; }
   #asm-panel input[type=range] { width:100%; margin:2px 0 0; }
+  #asm-panel .asm-prm-top { align-items:center; }
+  #asm-panel .asm-prm-top > span:first-of-type { flex:1; }
+  #asm-panel .asm-play { flex:none; width:19px; height:19px; padding:0; border-radius:50%; border:1px solid var(--float-line);
+    background:transparent; color:inherit; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  #asm-panel .asm-play:hover, #asm-panel .asm-play.on { background:#3b82f6; border-color:#3b82f6; color:#fff; }
+  #asm-panel .asm-play:disabled { opacity:.35; pointer-events:none; }
+  #asm-panel .asm-play svg { width:9px; height:9px; fill:currentColor; display:block; }
+  #asm-panel .asm-anim { display:grid; grid-template-columns:auto 1fr; gap:4px 8px; align-items:center; margin-top:6px;
+    padding-top:6px; border-top:1px solid var(--float-line); }
+  #asm-panel .asm-anim select, #asm-panel .asm-anim button { font:inherit; color:inherit; background:transparent;
+    border:1px solid var(--float-line); border-radius:5px; padding:1px 5px; cursor:pointer; min-width:0; }
+  #asm-panel .asm-anim select option { background:var(--panel, #fff); color:var(--text); }
+  #asm-panel .asm-anim button:hover { background:rgba(91,140,255,.16); }
+  #asm-panel .asm-anim .asm-save { display:flex; gap:5px; }
+  #asm-panel .asm-rec { grid-column:1 / 3; display:flex; justify-content:space-between; align-items:center; gap:8px; }
   #asm-labels { position:absolute; inset:0; pointer-events:none; overflow:hidden; z-index:4; }
   #asm-labels .asm-lbl { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; font-size:11px;
     padding:1px 6px; border-radius:8px; background:var(--float-bg); color:var(--text);
@@ -13323,7 +13347,7 @@ renderScene();
   }
   document.addEventListener('keydown', (e) => {
     const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-    if (!dir || e.metaKey || e.defaultPrevented || !params.length || !app) return;
+    if (!dir || e.metaKey || e.defaultPrevented || !params.length || !app || anim.saving) return;
     const t = e.target, own = panel.contains(t);
     if (!own && t && t.closest && t.closest('input, textarea, select, [contenteditable], .CodeMirror')) return;
     const i = activeIndex(), r = document.getElementById('asm-pr-' + i);
@@ -13334,6 +13358,7 @@ renderScene();
     }
     e.preventDefault();
     e.stopPropagation();
+    stopPlay(false);
     const p = params[i], st = stepOf(p) * (e.shiftKey ? 10 : (e.ctrlKey || e.altKey) ? 0.1 : 1);
     const v = Number(Math.min(p.hi, Math.max(p.lo, p.value + dir * st)).toFixed(8));
     if (v === p.value) return;
@@ -13353,6 +13378,301 @@ renderScene();
   }, true);
   window.addEventListener('blur', () => { if (dragging) keysDone(); });
 
+  // ---- playing the sliders, and saving the motion ----
+  // The script keeps its numbers while playing; pausing writes the values
+  // reached into it, like letting go of a slider.
+  const anim = { playing: new Map(), cache: new Map(), mode: 'bounce', secs: 4, saving: null, loop: false };
+  try {
+    const o = JSON.parse(localStorage.getItem('sp-asm-anim') || '{}');
+    if (['bounce', 'loop', 'once'].includes(o.mode)) anim.mode = o.mode;
+    if (o.secs >= 1 && o.secs <= 20) anim.secs = o.secs;
+  } catch (e) {}
+  const PLAY = '<svg viewBox="0 0 10 10"><path d="M2 0.5L9.5 5L2 9.5z"/></svg>';
+  const PAUSE = '<svg viewBox="0 0 10 10"><path d="M1.5 1h2.6v8H1.5zM5.9 1h2.6v8H5.9z"/></svg>';
+
+  // where a slider is (0..1) after u sweeps
+  function along(u, mode) {
+    if (mode === 'once') return Math.min(u, 1);
+    if (mode === 'loop') return u % 1;
+    const w = u % 2;
+    return w <= 1 ? w : 2 - w;
+  }
+  const at = (p, f) => Number((p.lo + (p.hi - p.lo) * f).toFixed(6));
+  // the script with these values in its param() lines (the editor is not touched)
+  function codeWith(values) {
+    const lines = cm.getValue().split('\n');
+    params.forEach((p, i) => {
+      const t = lines[p.line - 1];
+      if (t != null && values[i] !== p.value) lines[p.line - 1] = t.replace(reFor(p.name), (all, pre) => pre + values[i]);
+    });
+    return lines.join('\n');
+  }
+  async function movesAt(values) {
+    const key = values.join('|');
+    let m = anim.cache.get(key);
+    if (!m) {
+      m = await app.getMoves(codeWith(values));
+      if (m) {
+        if (anim.cache.size > 5000) anim.cache.clear();
+        anim.cache.set(key, m);
+      }
+    }
+    return m;
+  }
+  function showValues(values) {
+    params.forEach((p, i) => {
+      const r = document.getElementById('asm-pr-' + i), o = document.getElementById('asm-pv-' + i);
+      if (!r || !o) return;
+      r.step = 'any';
+      r.value = values[i];
+      o.textContent = values[i] === p.value ? valueText(p) : fmt(values[i], stepOf(p));
+    });
+  }
+  function markPlaying() {
+    params.forEach((p, i) => {
+      const b = document.getElementById('asm-pl-' + i);
+      if (!b) return;
+      const on = anim.playing.has(p.name);
+      b.innerHTML = on ? PAUSE : PLAY;
+      b.classList.toggle('on', on);
+      b.title = on ? 'Pause' : 'Play: move this slider by itself. Several can play together';
+    });
+  }
+  const cantPlay = () => app.log('This motion can\'t be played: moving the slider changes a part itself, not only where the parts stand.', 'warn');
+  // parts on screen must belong to the script as it is now
+  async function ready() {
+    if (app.canMove()) return true;
+    await app.renderScene();
+    if (app.canMove()) return true;
+    return false;
+  }
+  // write: put the values reached into the script and run it once
+  function stopPlay(write, only) {
+    if (!anim.playing.size) return;
+    const moved = only ? [only] : [...anim.playing.keys()];
+    let changed = false;
+    if (app.canMove()) {
+      for (const p of params) {
+        const s = moved.includes(p.name) && anim.playing.get(p.name);
+        if (!s || s.v == null) continue;
+        p.value = Number(fmt(s.v, stepOf(p)));
+        changed = setParam(p, valueText(p)) || changed;
+      }
+    }
+    for (const n of moved) anim.playing.delete(n);
+    if (!anim.playing.size && changed) showValues(params.map((p) => p.value));
+    markPlaying();
+    if (changed) settle = true;           // a full run is still due
+    if (write && changed && !anim.playing.size) rerender();
+  }
+  async function play(p) {
+    if (anim.saving) return;
+    if (!(await ready())) { cantPlay(); return; }
+    p = params.find((q) => q.name === p.name);
+    if (!p) return;
+    let f = (p.value - p.lo) / ((p.hi - p.lo) || 1);
+    f = Math.min(1, Math.max(0, f));
+    if (f > 0.9999 && anim.mode !== 'bounce') f = 0;
+    anim.playing.set(p.name, { u: f, v: null });
+    markPlaying();
+    if (!anim.loop) playLoop();
+  }
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  async function playLoop() {
+    anim.loop = true;
+    let last = performance.now();
+    try {
+      while (anim.playing.size) {
+        const now = await nextFrame();
+        const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
+        last = now;
+        if (!app.canMove()) { anim.playing.clear(); markPlaying(); break; }     // the script was edited
+        const n = Math.round(anim.secs * 60);        // positions on a grid, so a second pass is ready-made
+        const values = params.map((p) => {
+          const s = anim.playing.get(p.name);
+          if (!s) return p.value;
+          s.u += dt / anim.secs;
+          s.v = at(p, Math.round(along(s.u, anim.mode) * n) / n);
+          return s.v;
+        });
+        const m = await movesAt(values);
+        if (!anim.playing.size) break;
+        if (!m) {
+          if (app.canMove()) cantPlay();
+          anim.playing.clear();
+          showValues(params.map((p) => p.value));
+          markPlaying();
+          break;
+        }
+        app.applyMoves(m);
+        moveLabels();
+        showValues(params.map((p, i) => (anim.playing.has(p.name) || values[i] === p.value) ? values[i] : p.value));
+        if (anim.mode === 'once') for (const [name, s] of [...anim.playing]) if (s.u >= 1) stopPlay(true, name);
+      }
+    } finally { anim.loop = false; }
+  }
+
+  // One full pass of the motion as a file. The sliders that are playing are
+  // saved, or the highlighted one if none is.
+  async function saveMotion(kind) {
+    if (anim.saving || !app) return;
+    let names = [...anim.playing.keys()];
+    stopPlay(false);
+    if (!(await ready())) { cantPlay(); return; }
+    if (!names.length && activeIndex() >= 0) names = [params[activeIndex()].name];
+    const go = params.filter((p) => names.includes(p.name) && reFor(p.name).test(cm.getLine(p.line - 1) || ''));
+    if (!go.length) return;
+    const job = anim.saving = { stop: false };
+    const box = document.getElementById('asm-anim');
+    const bar = document.createElement('div');
+    bar.className = 'asm-rec';
+    bar.innerHTML = '<span></span><button>Cancel</button>';
+    box.appendChild(bar);
+    const say = (t) => { bar.firstChild.textContent = t; };
+    bar.lastChild.addEventListener('click', (e) => { e.stopPropagation(); job.stop = true; });
+    const lock = (on) => panel.querySelectorAll('input[type=range],.asm-play,#asm-vid,#asm-gif,#asm-mode,#asm-secs').forEach((x) => {
+      if (on) { x.dataset.was = x.disabled ? '1' : ''; x.disabled = true; } else x.disabled = x.dataset.was === '1';
+    });
+    lock(true);
+    try {
+      const fps = kind === 'gif' ? 20 : 30, n = Math.round(anim.secs * fps), ks = [];
+      const count = anim.mode === 'bounce' ? 2 * n : anim.mode === 'loop' ? n : n + 1;
+      for (let k = 0; k < count; k++) ks.push(along(k / n, anim.mode));
+      const frames = [];
+      for (let k = 0; k < count; k++) {
+        if (job.stop) return;
+        const m = await movesAt(params.map((p) => go.includes(p) ? at(p, ks[k]) : p.value));
+        if (!m) { if (app.canMove()) cantPlay(); return; }
+        frames.push(m);
+        if (k % 5 === 0) say('Working out ' + Math.round(100 * k / count) + '%');
+      }
+      const src = app.draw(), big = kind === 'gif' ? 640 : 1280;
+      const scale = Math.min(1, big / Math.max(src.width, src.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(src.width * scale / 2) * 2;       // video needs even sizes
+      cv.height = Math.round(src.height * scale / 2) * 2;
+      const cx = cv.getContext('2d', { willReadFrequently: kind === 'gif' });
+      cx.imageSmoothingQuality = 'high';
+      const paint = (k) => {
+        app.applyMoves(frames[k]);
+        moveLabels();
+        cx.drawImage(app.draw(), 0, 0, cv.width, cv.height);
+        if (showNames) paintNames(cx, cv);
+      };
+      let body;
+      if (kind === 'gif') {
+        const pics = [];
+        for (let k = 0; k < count; k++) {
+          if (job.stop) return;
+          paint(k);
+          pics.push(cv.toDataURL('image/png').split(',')[1]);
+          if (k % 5 === 0) { say('Drawing ' + Math.round(100 * k / count) + '%'); await new Promise((r) => setTimeout(r)); }
+        }
+        say('Writing the GIF\u2026');
+        body = { kind: 'gif', fps, frames: pics, once: anim.mode === 'once' };
+      } else {
+        const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
+          .find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+        if (!type || !cv.captureStream) { app.log('This window can\'t record video. Save a GIF instead.', 'err'); return; }
+        kind = type.startsWith('video/mp4') ? 'mp4' : 'webm';
+        paint(0);
+        const rec = new MediaRecorder(cv.captureStream(fps), { mimeType: type, videoBitsPerSecond: 8e6 });
+        const bits = [];
+        rec.ondataavailable = (e) => { if (e.data.size) bits.push(e.data); };
+        const ended = new Promise((res, rej) => { rec.onstop = res; rec.onerror = (e) => rej(e.error || new Error('recording failed')); });
+        rec.start();
+        // the recorder keeps real time, so the frame shown follows the clock
+        const t0 = performance.now(), total = count / fps * 1000;
+        for (let t = 0; t < total && !job.stop; t = performance.now() - t0) {
+          paint(Math.min(count - 1, Math.floor(t / 1000 * fps)));
+          say('Recording ' + Math.round(100 * t / total) + '%');
+          await nextFrame();
+        }
+        if (!job.stop) { paint(count - 1); await new Promise((r) => setTimeout(r, 1000 / fps)); }
+        rec.stop();
+        await ended;
+        if (job.stop) return;
+        say('Saving\u2026');
+        const url = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(new Blob(bits, { type: 'video/' + kind })); });
+        body = { kind, data: url.slice(url.indexOf('base64,') + 7) };
+      }
+      await keepFile(body);
+    } catch (e) {
+      app.log('Saving the animation failed: ' + (e && e.message || e), 'err');
+    } finally {
+      if (job.stop) app.log('Animation not saved: cancelled.', 'info');
+      lock(false);
+      bar.remove();
+      anim.saving = null;
+      showValues(params.map((p) => p.value));
+      const m = await movesAt(params.map((p) => p.value));     // back to where the script has them
+      if (m && app.canMove()) { app.applyMoves(m); moveLabels(); }
+      if (settle) rerender();
+    }
+  }
+  async function keepFile(body) {
+    const api = window.pywebview && window.pywebview.api && window.pywebview.api.save_animation ? window.pywebview.api : null;
+    const name = app.fileName() + '.' + body.kind;
+    const resp = await fetch('/animation', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, keep: !!api }) });
+    if (!resp.ok) throw new Error((await resp.json()).error || resp.statusText);
+    if (api) {                                    // the desktop window: its own Save dialog
+      const r = await api.save_animation(name);
+      if (r && r.error) throw new Error(r.error);
+      if (r && r.path) app.log('Animation saved to ' + r.path, 'info');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await resp.blob());
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    app.log('Animation saved as ' + name, 'info');
+  }
+  function paintNames(cx, cv) {
+    const k = cv.width / pane.clientWidth, camera = app.getCamera(), q = new THREE.Vector3();
+    cx.font = Math.round(11 * k) + 'px sans-serif';
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    for (const p of parts) {
+      q.set(p.centre[0], p.centre[1], p.centre[2]).project(camera);
+      if (q.z > 1 || q.z < -1) continue;
+      const x = (q.x + 1) / 2 * cv.width, y = (1 - q.y) / 2 * cv.height, w = cx.measureText(p.name).width + 16 * k, h = 17 * k;
+      cx.fillStyle = 'rgba(30,34,42,.85)';
+      cx.fillRect(x - w / 2, y - h / 2, w, h);
+      cx.fillStyle = hex(p.color);
+      cx.fillRect(x - w / 2, y - h / 2, 4 * k, h);
+      cx.fillStyle = '#fff';
+      cx.fillText(p.name, x + 2 * k, y);
+    }
+  }
+  function wireAnim() {
+    const keep = () => { try { localStorage.setItem('sp-asm-anim', JSON.stringify({ mode: anim.mode, secs: anim.secs })); } catch (e) {} };
+    params.forEach((p, i) => {
+      const b = document.getElementById('asm-pl-' + i);
+      if (!b) return;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        activeName = p.name;
+        markActive();
+        if (anim.playing.has(p.name)) stopPlay(true, p.name); else play(p);
+      });
+    });
+    const mode = document.getElementById('asm-mode'), secs = document.getElementById('asm-secs');
+    if (!mode) return;
+    mode.addEventListener('change', () => {
+      for (const s of anim.playing.values()) s.u = along(s.u, anim.mode);     // carry on from here
+      anim.mode = mode.value;
+      keep();
+    });
+    secs.addEventListener('change', () => { anim.secs = Number(secs.value); keep(); });
+    document.getElementById('asm-vid').addEventListener('click', () => saveMotion('video'));
+    document.getElementById('asm-gif').addEventListener('click', () => saveMotion('gif'));
+    markPlaying();
+  }
+
   function buildPanel() {
     const had = document.activeElement && panel.contains(document.activeElement) && /^asm-pr-/.test(document.activeElement.id);
     let h = '';
@@ -13366,12 +13686,22 @@ renderScene();
       h += '<div class="' + (parts.length ? 'asm-sec' : '') + '"><div class="asm-h"><span>Parameters</span></div>';
       params.forEach((p, i) => {
         const st = stepOf(p);
-        h += '<div class="asm-prm" title="Click the name, then use the arrow keys"><div class="asm-prm-top"><span>' + esc(p.name) + '</span><span id="asm-pv-' + i + '">' +
+        h += '<div class="asm-prm" title="Click the name, then use the arrow keys"><div class="asm-prm-top">' +
+          (parts.length ? '<button class="asm-play" id="asm-pl-' + i + '"></button>' : '') + '<span>' + esc(p.name) + '</span><span id="asm-pv-' + i + '">' +
           valueText(p) + '</span></div><input type="range" id="asm-pr-' + i + '" min="' + p.lo + '" max="' + p.hi +
           '" step="any" value="' + p.value + '"></div>';
       });
       h += '<div class="asm-keys" title="Arrow keys change the highlighted value by one step. With Shift: 10 steps. With ' +
         (isMac ? 'Option' : 'Ctrl') + ': a tenth of a step.">\u2190 \u2192 step \u00b7 Shift \u00d710 \u00b7 ' + (isMac ? 'Option' : 'Ctrl') + ' \u00f710</div>';
+      if (parts.length) {
+        const opt = (list, cur) => list.map(([v, t]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + t + '</option>').join('');
+        h += '<div class="asm-anim" id="asm-anim"><span>Motion</span><select id="asm-mode" title="What happens at the end of the slider">' +
+          opt([['bounce', 'there and back'], ['loop', 'start over'], ['once', 'once']], anim.mode) + '</select>' +
+          '<span>Time</span><select id="asm-secs" title="Seconds from one end of the slider to the other">' +
+          opt([1, 2, 3, 4, 6, 8, 12, 20].map((s) => [s, s + ' s end to end']), anim.secs) + '</select>' +
+          '<span>Save</span><span class="asm-save"><button id="asm-vid" title="Save the motion as a video file">Video</button>' +
+          '<button id="asm-gif" title="Save the motion as an animated GIF: larger file, plays anywhere">GIF</button></span></div>';
+      }
       h += '</div>';
     }
     panel.innerHTML = h;
@@ -13382,6 +13712,7 @@ renderScene();
       try { localStorage.setItem('sp-asm-names', showNames ? '1' : '0'); } catch (e) {}
       buildLabels();
     });
+    wireAnim();
     params.forEach((p, i) => {
       const r = document.getElementById('asm-pr-' + i);
       const out = document.getElementById('asm-pv-' + i);
@@ -13389,11 +13720,13 @@ renderScene();
       if (!reFor(p.name).test(cm.getLine(p.line - 1) || '')) {
         r.disabled = true;
         r.title = 'The value in this param() line is not a plain number, so the slider cannot change it';
+        const pl = document.getElementById('asm-pl-' + i);
+        if (pl) pl.disabled = true;
       }
       const use = () => { activeName = p.name; markActive(); };
       r.closest('.asm-prm').addEventListener('click', () => { use(); r.focus(); });
       r.addEventListener('focus', use);
-      r.addEventListener('pointerdown', () => { r.step = stepOf(p); clearTimeout(keyTimer); dragging = true; });
+      r.addEventListener('pointerdown', () => { stopPlay(false); r.step = stepOf(p); clearTimeout(keyTimer); dragging = true; });
       const done = () => { dragging = false; if (settle) rerender(); };
       r.addEventListener('pointerup', done);
       r.addEventListener('pointercancel', done);
@@ -13430,6 +13763,8 @@ renderScene();
       (data.params || []).forEach((p, i) => { if (params[i]) params[i].line = p.line; });
       return;
     }
+    anim.playing.clear();             // new parts on screen: positions worked out before no longer apply
+    anim.cache.clear();
     const byName = new Map();
     for (const m of data.meshes || []) {
       if (!m.part_name || !m.vertices || !m.vertices.length) continue;

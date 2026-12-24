@@ -50,6 +50,8 @@ hiddenimports += [
     # at run time (gdt_bridge.py), so what it needs must be bundled:
     "dataclasses", "hashlib", "zlib", "contextlib", "copy", "itertools",
     "uuid", "xml.sax.saxutils", "urllib.parse", "ezdxf", "ezdxf.enums",
+    # server.py writes the animated GIFs of the Assembly panel with Pillow:
+    "PIL", "PIL.Image", "PIL.GifImagePlugin", "PIL.PngImagePlugin",
 ]
 
 datas = collect_data_files("sympy")

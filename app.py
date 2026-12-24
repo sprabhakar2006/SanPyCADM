@@ -263,6 +263,31 @@ class Api:
             traceback.print_exc()
             return {"error": str(e)}
 
+    def save_animation(self, name):
+        """Save the video/GIF the Assembly panel just made (server.py's
+        /animation keeps it) through the native Save dialog."""
+        try:
+            if not server.LAST_ANIMATION:
+                return {"error": "there is no animation to save"}
+            data, kind = server.LAST_ANIMATION
+            window = webview.windows[0]
+            save_dialog = getattr(getattr(webview, "FileDialog", None), "SAVE", None)
+            if save_dialog is None:
+                save_dialog = webview.SAVE_DIALOG  # older pywebview versions
+            chosen = window.create_file_dialog(save_dialog, save_filename=os.path.basename(str(name)))
+            if not chosen:
+                return {"canceled": True}
+            path = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
+            if not path.lower().endswith("." + kind):
+                path += "." + kind
+            with open(path, "wb") as f:
+                f.write(data)
+            server.LAST_ANIMATION = None
+            return {"path": path}
+        except Exception as e:
+            traceback.print_exc()
+            return {"error": str(e)}
+
     def save_script(self, code, path=None, sketch_data=None):
         """Writes `code` to `path` directly if given (plain "Save", once a
         file's already been saved to/opened from once this session), else
