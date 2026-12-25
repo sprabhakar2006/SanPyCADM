@@ -228,6 +228,12 @@ s10 = fillet_ball(s10, e4, 1)
 ### Solids from any sketches: loft_sections
 `loft_sections(sec1, sec2_3d, ...)` makes a solid through two or more closed outlines straight from the 2D Sketch, whatever number of points each has, wherever each starts and whichever way it runs. The outlines are matched by shape, so a corner stays a corner and a round stays round. `swp([sec1, sec2_3d])` uses it by itself when the sections have different numbers of points; `smooth=True` gives one smooth surface through three or more sections.
 
+### Real curves from drawn outlines: smooth_polygon
+A curve in a sketch is a list of points, and `polygon()` joins them with short straight lines, so `rotate_extrude()` and `linear_extrude()` make a narrow face from each one. `smooth_polygon()` turns every such stretch into one real curve, and points on an arc into an exact arc. Straight sides and corners stay as they are. The solid has far fewer faces, no ring lines, and edges that are easy to pick and fillet.
+```python
+s2 = rotate_extrude(smooth_polygon(sec2))
+```
+
 ### Feature tree
 **Tree** in the toolbar lists the script as modelling steps. Click a step to go to its line, type a new number (a fillet radius, an extrude height) to change it in the script and re-render, show the model as it was at that step, or switch the step off and on. The script stays the only copy of the model: the tree just reads and edits it. In the 2D sketcher, **Properties > Shape dimensions** lists an outline's side lengths and fillet radii so you can change them after drawing. See the [feature tree and sketch editing guide](docs/feature_tree_and_sketch_editing_guide.pdf).
 
