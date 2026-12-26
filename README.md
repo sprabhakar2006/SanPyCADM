@@ -188,7 +188,7 @@ s11 = round_creases(s10, e2, 30)
 Two helpers prepare freeform shells for it:
 
 - `thicken_shell(shell, amount, mitre=True)` turns a stitched shell into a solid with mitred (sharp) outside corners, ready to be rounded. Add `light=True` to build its side walls with far fewer control points: later booleans, `round_creases()` and `split()` on the solid run faster. Edges that `round_creases()` makes afterwards are numbered differently, so it is off by default.
-- `thicken_shell(shell, [2, 3])` thickens both ways at once: 2 along the surface normal and 3 against it. Use `both=True` for the same amount each way.
+- `thicken_shell(shell, [2, 3])` thickens both ways at once: 2 along the surface normal and 3 against it. Use `both=True` for the same amount each way. Walls cut with a line of points (`surface_line_vector`) can be thickened too: hidden joints in such a surface are smoothed first.
 - `coplanar_faces(shell)` lists faces that lie in one plane and touch, and `merge_faces(shell)` merges them, so a seam between them isn't treated as a crease.
 
 The `car_seat` example uses all of this.
