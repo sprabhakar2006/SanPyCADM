@@ -148,7 +148,7 @@ The other examples don't have a video yet.
 
 1. **Sketch the profile.** Open **2D Sketch**, draw the outline with lines, arcs, tangent arcs and rounded corners, and click **Send to SanPyCAD**. The profile lands in your script as a variable such as `sec1`. To sketch on an existing part, use **Sketch on Face**.
 2. **Make it 3D.** `linear_extrude()`, `prism()`, sweeps along a path or a `helix()`, lofts between sections.
-3. **Combine.** `union()`, `difference()`, `intersection()`, `hull()`, `split()`.
+3. **Combine.** `union()`, `difference()`, `intersection()`, `hull()`, `split()`. Parts that meet exactly face to face, such as a part cut in two or the equal sectors of a wheel, join much faster with `union([a, b], touching=True)`; if they overlap or leave a gap, they are joined the normal way.
 4. **Refine.** Click **Pick Edges/Faces** and pick the edges in the 3D view; the probe tool writes the edge list and the fillet into the script, for example `e1 = [part.edges()[i] for i in [12, 15]]` and `part = fillet(part, e1, 2)`. `chamfer()`, `fillet_variable()` and offset fillets work the same way.
 5. **Check and export.** Set a material and print the mass properties, measure, add dimensions, open **GD&T** for a full drawing with front, top and side views, then export STEP, STL, OBJ, SVG or DXF.
 
