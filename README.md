@@ -165,14 +165,16 @@ Click edges and faces in the 3D view to get their indices, hover a chip to highl
 
 If an OCCT fillet fails, the error now names the edges that don't fit and roughly how large a radius each can take, and `fillet(shape, edges, r, on_fail="skip")` or `on_fail="shrink"` can round what works or retry smaller.
 
-`fillet_variable(shape, edges, r)` rounds every edge at `r` where it fits and, on the edges that can't take it, uses the largest radius that does, with smooth transitions between them. The console lists the radius each edge chain got.
+**When a fillet fails**, the app lists the other fillet methods with their chances, best first. Click one to put it in the script and render. If it fails too, the list comes back without it. The chances come from tests on 57 difficult fillets.
+
+`fillet_variable(shape, edges, r)` rounds every edge at `r` where it fits and, on the edges that can't take it, uses the largest radius that does, with smooth transitions between them. The console lists the radius each edge chain got. On a closed loop of edges, `loops=True` rolls a shrinking ball round it: the full radius where that fits, smaller only in the tight corners.
 
 ### Offset fillet with live preview
 For corners where an OCCT fillet won't work, use **Offset fillet (live preview)** inside the Pick Edges/Faces panel. Pick the edge chain, set an offset for each of the two faces, and the 3D view shows the two offset lines (cyan and orange) with arrows pointing away from the edge, before anything is built. Flip a side with one click, let it detect an outer edge (cut) or inner corner (add) automatically, and remove self-crossing loops at corners. **Apply** writes the `fillet_by_offset(...)` code into the script.
 
 `fillet_by_offset` also works on surface models (open shells), not only on solids.
 
-For a closed loop of edges, `f = fillet_by_offset(edges, solid, 2, as_solid=1)` followed by `solid = union([solid, f])` rolls a ball round the joint and stitches the new face in. It often works where `fillet()` can't. Give it every edge of the loop and use one call per loop. Loops with sharp corners or walls made of many small strips still go the older, slower way; try `fillet_smooth` there.
+For a closed loop of edges, `f = fillet_by_offset(edges, solid, 2, as_solid=1)` followed by `solid = union([solid, f])` rolls a ball round the joint and stitches the new face in. It often works where `fillet()` can't. Give it every edge of the loop and use one call per loop. Where the radius is bigger than an inside corner, it shrinks there, and the console says how far. Loops with sharp corners or walls made of many small strips still go the older, slower way; try `fillet_smooth` there.
 
 `union()` now stops with an error instead of returning a result that has lost most of the solid.
 
@@ -213,6 +215,7 @@ sol3 = fillet_smooth(e1, sol2, 0.5)
 - It builds a smooth filler from exact circular arcs between the two offset lines, adds it on inside (concave) edges and cuts it away on outside (convex) edges.
 - Where the crease bends more tightly than a ball of radius `r` can follow, it shrinks the ball just enough there and grows it back gradually. The console gives the smallest radius used and where.
 - It suits creases between the same two faces. Where a face beside the crease changes and the angle between the faces jumps, use `round_creases()`.
+- Edges that form several separate runs are done one run after the other.
 - `verbose=True` prints progress.
 
 `offset_edge(edges, sol, d)` returns the line offset across the surface from an edge chain by `d`: a positive `d` walks across one adjacent face, a negative `d` across the other.
