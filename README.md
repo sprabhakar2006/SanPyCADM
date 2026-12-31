@@ -172,6 +172,10 @@ For corners where an OCCT fillet won't work, use **Offset fillet (live preview)*
 
 `fillet_by_offset` also works on surface models (open shells), not only on solids.
 
+For a closed loop of edges, `f = fillet_by_offset(edges, solid, 2, as_solid=1)` followed by `solid = union([solid, f])` rolls a ball round the joint and stitches the new face in. It often works where `fillet()` can't. Give it every edge of the loop and use one call per loop. Loops with sharp corners or walls made of many small strips still go the older, slower way; try `fillet_smooth` there.
+
+`union()` now stops with an error instead of returning a result that has lost most of the solid.
+
 ### Round many creases at once: round_creases
 `round_creases(shape, edges, r)` rounds a whole set of creases with rolling-ball fillets of one radius in a single call, without booleans. It is built for freeform parts (lofted, swept or fitted surfaces), where `fillet()` fails or leaves seams where fillets meet:
 
