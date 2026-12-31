@@ -265,6 +265,9 @@ The palette toggle in the viewer colours the faces each operation made (fillet, 
 ### Materials and mass properties
 `materials()` lists the built-in materials (steel, aluminium, brass, ABS, PLA and more, each with a density and display colour). `material(part, "steel")` assigns one to a solid and colours it in the view; pass `density=` (g/cm³) for anything else. `mass_properties(part)` prints the volume, surface area, mass, centre of mass and moments of inertia to the console, and returns them as a dictionary.
 
+### Extruding a sketch both ways
+`extrude_on_plane(sec, sec_plane, [15, 5])` extrudes a sketch both ways at once: 15 out of the plane and 5 behind it. Use `extrude_on_plane(sec, sec_plane, 15, both=True)` for the same height each way.
+
 ### Profile checks
 `linear_extrude()`, `prism()`, `rotate_extrude()` and `extrude_on_plane()` warn in the console when a 2D profile is open or crosses itself, the usual cause of spiky end caps. `clean_profile(sec)` trims the overshoot and closes it, and `check_profile(sec)` reports the problem on its own.
 
