@@ -1299,7 +1299,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
             <button id="probe-kind-faces" class="probe-kind-btn" title="Click picks the FACE you click on">Faces</button>
           </div>
           <div id="probe-kind-hint" class="probe-hint" title="Click directly on an edge in the 3D view to add its real index to the list below (Render your script at least once first, so its shapes are in memory). Clicking picks up which script variable that shape belongs to automatically -- e.g. click something from sol1, then something from sol2, with no need to update the Var field yourself in between. The SAME list can hold edges from several different shapes at once -- handy for stitching edges from sol1 and sol2 together into a new surface (wire_from_edges()) -- Insert then writes one grouped line per shape automatically. Max fillet radius / Apply fillet only work on a list captured from a single shape, though, since fillet() rounds one shape's own edges at a time.">Click an edge in the 3D view to add it to the list (Render first). Hover here for more.</div>
-          <label id="probe-loop-toggle-row" class="probe-hint" title="Instead of adding just the one edge you click, walks the connected chain of edges through it and adds ALL of them at once -- for grabbing a whole seam/loop in one click instead of clicking every segment individually. At each vertex, continues onto whichever touching edge turns the LEAST (closest to a straight line) as long as that turn is shallower than Angle tol -- stops at a genuine dead end, a real tie between two equally-straight options, or a turn sharper than Angle tol.">
+          <label id="probe-loop-toggle-row" class="probe-hint" title="Adds the whole connected run of edges through the one you click. Click where two parts meet and it follows that joint all the way round, sharp turns included, and leaves out the long edges of either part that end on it. Elsewhere it takes the straightest way on, and stops at a turn sharper than Angle tol.">
             <input type="checkbox" id="probe-loop-toggle"> <span id="probe-loop-toggle-label">Select connected loop</span>
           </label>
           <div id="probe-loop-tol-row" class="probe-field-row">
@@ -5799,11 +5799,10 @@ function setProbeKind(kind) {
       + 'that should have stopped the selection.';
   } else {
     probeLoopToggleLabel.textContent = 'Select connected loop';
-    probeLoopToggleRow.title = 'Instead of adding just the one edge you click, walks the connected chain of '
-      + 'edges through it and adds ALL of them at once -- for grabbing a whole seam/loop in one click instead '
-      + 'of clicking every segment individually. At each vertex, continues onto whichever touching edge turns '
-      + 'the LEAST (closest to a straight line) as long as that turn is shallower than Angle tol -- stops at a '
-      + 'genuine dead end, a real tie between two equally-straight options, or a turn sharper than Angle tol.';
+    probeLoopToggleRow.title = 'Adds the whole connected run of edges through the one you click. Click where '
+      + 'two parts meet and it follows that joint all the way round, sharp turns included, and leaves out the '
+      + 'long edges of either part that end on it. Elsewhere it takes the straightest way on, and stops at a '
+      + 'turn sharper than Angle tol.';
     probeLoopTolLabel.textContent = 'Angle tol';
     probeLoopTolInput.placeholder = '90';
     probeLoopTolInput.title = 'How many degrees apart two connected edges can be (180 = perfectly straight, 90 '
@@ -7503,6 +7502,9 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
       body: JSON.stringify({
         variable: varName, point: [point.x, point.y, point.z], kind: probeKind,
         loop: loopMode, loop_tol: loopMode ? probeLoopTolInput.value.trim() : null,
+        // the edge that is lit: the nearest point alone can pick a neighbour of a tiny edge
+        seed: loopMode && probeKind !== 'faces' && litEdge && detectedVar === varName ? litEdge.edge : null,
+        seed_total: litEdge ? litEdge.mesh.userData.edgeCurves.starts.length - 1 : null,
       }),
     });
     const data = await resp.json();
