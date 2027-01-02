@@ -302,6 +302,8 @@ Click **GD&T** in the toolbar to send the shapes you `show()` to the bundled **G
 ### Get models in and out
 Export STL, OBJ, STEP, SVG and DXF. Scripts are plain `.py` files, openable in any editor.
 
+**OpenSCAD files** open as real solids: click **Open** and pick a `.scad` file, or write `import_scad("C:/models/part.scad")`. Holes become true cylinders, and point-list polyhedra get smooth faces, so you can fillet the edges and save a STEP file with `export_step()`. OpenSCAD must be installed on the same computer; `hull()`, `minkowski()` and `text()` come over with flat faces.
+
 ## SanPyCADM, SanPyCAD and SanPyCAD Brep
 
 | | **[SanPyCAD](https://github.com/sprabhakar2006/SanPyCAD)** | **[SanPyCAD Brep](https://github.com/sprabhakar2006/sanpycad-brep)** | **SanPyCADM** (this repo) |
