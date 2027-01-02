@@ -4130,6 +4130,210 @@ const section = (() => {
     }
   }
 
+  // --- measuring the cut -------------------------------------------------
+  // While Measure or Dimension is on, the kernel is asked for the exact outline of
+  // the cut (/section_cut): lines, circles and arcs, other curves. Its corners and
+  // circle centres get dots, and both tools pick from it before they try the model.
+  let cut = null, cutAsk = 0, cutWait = 0, cutNote = '', cutHover = null;
+  const cutGroup = new THREE.Group(); group.add(cutGroup);
+  const dotMap = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(16, 16, 15, 0, 7); g.fill();
+    return new THREE.CanvasTexture(c);
+  })();
+  const measuring = () => on && !drawingTabOpen && (measureMode !== 'off' || dim3dActive);
+  function dropCut() {
+    cut = null; cutAsk++; cutWait = performance.now() + 200; cutNote = '';
+    hoverCut(null);
+    for (const o of [...cutGroup.children]) { o.geometry.dispose(); o.material.dispose(); cutGroup.remove(o); }
+    if (selectedVertices.some((x) => x.cut) || selectedEdges.some((x) => x.item && x.item.cut)) {
+      clearMeasureMarkers(); updateMeasurePanel();      // they belong to the old cut
+    }
+  }
+  // where an assembly part is now, relative to where its shape is in the kernel
+  function partMove(mesh) {
+    const r = mesh.userData.asmRest, m = new THREE.Matrix4();
+    if (!r) return m;
+    const mat = (a) => new THREE.Matrix4().set(...a.slice(0, 3).flat(), 0, 0, 0, 1);
+    return mat(JSON.parse(r.at)).multiply(mat(r.M).invert());
+  }
+  async function loadCut() {
+    const ask = ++cutAsk, cuts = [], moves = new Map();
+    cut = { items: [], points: [], ready: false };
+    for (const p of parts) {
+      const id = p.mesh.userData.shapeId;
+      if (!p.line.visible) continue;
+      if (id == null) { cutNote = 'The cut of a plain mesh cannot be measured.'; continue; }
+      const M = partMove(p.mesh), back = M.clone().invert();
+      moves.set(id, M);
+      cuts.push({ id, point: P.clone().applyMatrix4(back).toArray(), normal: n.clone().transformDirection(back).toArray() });
+    }
+    try {
+      const data = cuts.length ? await (await fetch('/section_cut', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cuts }) })).json() : { cuts: [] };
+      if (ask !== cutAsk) return;                       // the plane has moved on
+      if (data.error) cutNote = data.error;
+      for (const c of data.cuts || []) {
+        if (c.error) { cutNote = 'Cut outline: ' + c.error; continue; }
+        const M = moves.get(c.id), own = [];
+        for (const it of c.items) {
+          const item = { ...it, cut: true, pts: it.pts.map((q) => V(...q).applyMatrix4(M)) };
+          if (it.center) item.center = V(...it.center).applyMatrix4(M);
+          cut.items.push(item);
+          const add = (point, label) => { if (!own.some((o) => o.point.distanceTo(point) < 1e-3)) own.push({ point, label, item }); };
+          if (!item.full) for (const q of [item.pts[0], item.pts[item.pts.length - 1]]) add(q, 'corner of the cut');
+          if (item.center && (item.full || item.length > 0.5 * item.radius) && Math.abs(item.radius) < 4 * sceneRadius) {
+            add(item.center, 'centre of ' + (item.approx ? '≈' : '') + 'R' + fmtNum(item.radius));
+          }
+        }
+        cut.points.push(...own);
+      }
+    } catch (e) {
+      if (ask !== cutAsk) return;
+      cutNote = 'Could not work out the cut outline: ' + e;
+    }
+    cut.ready = true;
+    if (cutNote) logLine(cutNote, 'err');
+    if (!cut.points.length) return;
+    const lift = n.clone().multiplyScalar(hide * 1e-3 * sceneRadius);
+    const dots = new THREE.Points(new THREE.BufferGeometry().setFromPoints(cut.points.map((q) => q.point.clone().add(lift))),
+      new THREE.PointsMaterial({ color: 0x1e6fe0, map: dotMap, size: 8 * renderer.getPixelRatio(), sizeAttenuation: false, alphaTest: 0.5 }));
+    dots.renderOrder = 950; dots.frustumCulled = false;
+    cutGroup.add(dots);
+  }
+  // what the active tool may pick from the cut
+  function wanted() {
+    if (measureMode === 'vertex') return { points: () => true };
+    if (measureMode === 'edge') return { edges: () => true };
+    if (!dim3dActive) return {};
+    if (dim3dToolMode === 'radius') return { edges: (i) => i.kind === 'circle' };
+    if (dim3dToolMode === 'angle') return { edges: (i) => i.kind === 'line' };
+    const m = dim3dPickModeSelect.value, centre = (q) => q.item.center === q.point;
+    if (m === 'vertex') return { points: (q) => !centre(q) };
+    if (m === 'edge') return { edges: () => true };
+    if (m === 'hole_center') return { points: centre, edges: (i) => i.kind === 'circle' };
+    return m === 'auto' ? { points: () => true, edges: () => true } : {};
+  }
+  const onSeg = (q, a, b, clamp) => {
+    const d = b.clone().sub(a), l = d.lengthSq();
+    let t = l > 0 ? q.clone().sub(a).dot(d) / l : 0;
+    if (clamp) t = Math.max(0, Math.min(1, t));
+    return a.clone().addScaledVector(d, t);
+  };
+  function onPolyline(q, pts) {
+    let best = pts[0], bd = Infinity;
+    for (let i = 1; i < pts.length; i++) {
+      const c = onSeg(q, pts[i - 1], pts[i], true), d = c.distanceTo(q);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+  // The point of an edge nearest to q; exact on lines and circles. `past`: a line may be extended.
+  function nearestOn(item, q, past) {
+    if (item.kind === 'line') return onSeg(q, item.pts[0], item.pts[item.pts.length - 1], !past);
+    if (item.kind !== 'circle') return onPolyline(q, item.pts);
+    const [a, b] = [item.pts[0], item.pts[item.pts.length >> 2]];
+    const ax = a.clone().sub(item.center).cross(b.clone().sub(item.center)).normalize();
+    const d = q.clone().sub(item.center); d.addScaledVector(ax, -d.dot(ax));
+    const poly = onPolyline(q, item.pts);
+    if (d.length() < 1e-9 * item.radius) return poly;
+    const c = item.center.clone().addScaledVector(d.normalize(), item.radius);
+    return item.full || c.distanceTo(onPolyline(c, item.pts)) < 0.01 * item.radius ? c : poly;
+  }
+  // shortest distance between two edges
+  function gap(A, B) {
+    const a = A.pts.length > 2 ? A.pts : Array.from({ length: 33 }, (_, i) => A.pts[0].clone().lerp(A.pts[1], i / 32));
+    const tries = a.map((p) => [p, nearestOn(B, p).distanceTo(p)]).sort((x, y) => x[1] - y[1]).slice(0, 3);
+    let best = Infinity;
+    for (let [p, d] of tries) {
+      for (let i = 0; i < 200; i++) {
+        const q = nearestOn(B, p), p2 = nearestOn(A, q), d2 = p2.distanceTo(q);
+        p = p2;
+        if (Math.abs(d - d2) < 1e-9) { d = d2; break; }
+        d = d2;
+      }
+      best = Math.min(best, d);
+    }
+    return best;
+  }
+  function pickCut(ndc) {
+    if (!measuring() || !cut || !cut.ready) return null;
+    const w = wanted(), size = el.getBoundingClientRect();
+    const hw = size.width / 2, hh = size.height / 2, mx = (ndc.x + 1) * hw, my = (1 - ndc.y) * hh;
+    camera.updateMatrixWorld();
+    const t = V(0, 0, 0), scr = (q) => { t.copy(q).project(camera); return t.z > 1 ? null : [(t.x + 1) * hw, (1 - t.y) * hh]; };
+    const open = (q) => {                               // not behind the model
+      const s = q.clone().project(camera), h = nearestShapeHit(new THREE.Vector2(s.x, s.y));
+      return !h.mesh || h.dist >= q.distanceTo(faceRaycaster.ray.origin) - 3e-3 * sceneRadius;
+    };
+    if (w.points) {
+      const near = [];
+      for (const q of cut.points) {
+        if (!w.points(q)) continue;
+        const s = scr(q.point), d = s ? Math.hypot(s[0] - mx, s[1] - my) : Infinity;
+        if (d < 11) near.push([d, q]);
+      }
+      near.sort((x, y) => x[0] - y[0]);
+      for (const [, q] of near) if (open(q.point)) return { type: 'point', point: q.point, label: q.label, item: q.item, centre: q.item.center === q.point };
+    }
+    if (!w.edges) return null;
+    const near = [];
+    for (const item of cut.items) {
+      if (!w.edges(item)) continue;
+      let bd = 9, at = null, p = scr(item.pts[0]);
+      for (let i = 1; i < item.pts.length; i++) {
+        const q = scr(item.pts[i]);
+        if (p && q) {
+          const dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy;
+          const k = l > 1e-9 ? Math.max(0, Math.min(1, ((mx - p[0]) * dx + (my - p[1]) * dy) / l)) : 0;
+          const d = Math.hypot(p[0] + k * dx - mx, p[1] + k * dy - my);
+          if (d < bd) { bd = d; at = item.pts[i - 1].clone().lerp(item.pts[i], k); }
+        }
+        p = q;
+      }
+      if (at) near.push([bd, item, at]);
+    }
+    near.sort((x, y) => x[0] - y[0]);
+    for (const [, item, at] of near) {
+      if (!open(at)) continue;
+      ray.setFromCamera(ndc, camera);
+      const q = ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, P), V(0, 0, 0));
+      return { type: 'edge', item, at: nearestOn(item, q || at) };
+    }
+    return null;
+  }
+  function hoverCut(h) {
+    const same = (x, y) => (!x && !y) || (x && y && x.type === y.type && (x.type === 'point' ? x.point === y.point : x.item === y.item));
+    if (same(h, cutHover && cutHover.h)) return;
+    if (cutHover) { const o = cutHover.o; o.geometry.dispose(); o.material.dispose(); group.remove(o); cutHover = null; el.style.cursor = ''; }
+    if (!h) return;
+    let o;
+    if (h.type === 'edge') o = makeRibbon(h.item.pts.flatMap((q) => q.toArray()), EDGE_PRESELECT_COLOR, 5, 960);
+    else {
+      o = new THREE.Points(new THREE.BufferGeometry().setFromPoints([h.point]), new THREE.PointsMaterial({
+        color: EDGE_PRESELECT_COLOR, map: dotMap, size: 14 * renderer.getPixelRatio(), sizeAttenuation: false, alphaTest: 0.5, depthTest: false }));
+      o.renderOrder = 960; o.frustumCulled = false;
+    }
+    group.add(o); cutHover = { h, o }; el.style.cursor = 'pointer';
+  }
+  // A pick in the form the Dimension tool uses, 'wait' while the outline is being worked out, null if none.
+  function pickForDimension(ndc) {
+    if (!measuring()) return null;
+    if (!cut || !cut.ready) return 'wait';
+    const h = pickCut(ndc);
+    if (!h) return null;
+    const item = h.item, line = [item.pts];
+    if (h.type === 'point' && !h.centre) return { end: { kind: 'vertex', point: h.point.clone(), highlightCurves: [] }, at: h.point };
+    if (h.centre || dim3dToolMode === 'radius' || (dim3dToolMode === 'linear' && dim3dPickModeSelect.value === 'hole_center')) {
+      const at = h.centre ? item.pts[0] : h.at;
+      return { at, end: { kind: 'hole_center', point: item.center.clone(), radius: item.radius, approx: !!item.approx,
+        axisPoints: dim3dAxisEndpoints(item.center, n.toArray()), radialPoint: at.clone(), highlightCurves: line } };
+    }
+    const end = { kind: 'edge', point: h.at.clone(), cutItem: item, highlightCurves: line };
+    if (item.kind === 'line') { end.a = item.pts[0].clone(); end.b = item.pts[item.pts.length - 1].clone(); }
+    return { end, at: h.at };
+  }
+
   // --- state to picture ------------------------------------------------
   function orient() {
     const rad = THREE.MathUtils.degToRad;
@@ -4156,6 +4360,7 @@ const section = (() => {
   }
   function redraw() {
     dirty = false;
+    dropCut();
     extents();
     // a hair to the removed side, so a face lying exactly in the plane is kept whole instead of flickering
     plane.normal.copy(n).multiplyScalar(-hide);
@@ -4215,6 +4420,10 @@ const section = (() => {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.clippingPlanes = planes;
     });
     if (handles.visible) placeGrips();
+    const m = measuring();
+    cutGroup.visible = m && !!wanted().points;
+    if (!m) hoverCut(null);
+    else if (!cut && !drag && performance.now() > cutWait) loadCut();
   }
 
   // --- what the mouse can reach: nothing that has been cut away --------
@@ -4350,6 +4559,9 @@ const section = (() => {
     const g = e.buttons ? null : gripAt(e);
     if (g || hot) paint(g);
     if (g) { e.stopPropagation(); setFaceHover(null, -1); setEdgeHover(null, -1); }
+    if (g || e.buttons || !measuring()) { hoverCut(null); return; }
+    const r = el.getBoundingClientRect();
+    hoverCut(pickCut({ x: (e.clientX - r.left) / r.width * 2 - 1, y: 1 - (e.clientY - r.top) / r.height * 2 }));
   }, true);
   for (const t of ['pointerup', 'pointercancel']) viewerPane.addEventListener(t, (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -4400,7 +4612,7 @@ const section = (() => {
     renderer.localClippingEnabled = on;
     setFaceHover(null, -1); setEdgeHover(null, -1);
     if (on) { seen = []; placed = false; choose(kind === 'view' ? 'x' : kind); return; }
-    drag = null; paint(null);
+    drag = null; paint(null); dropCut();
     group.visible = false; dropParts();
     for (const top of meshGroup.children) top.traverse((o) => {
       if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.clippingPlanes = null;
@@ -4439,7 +4651,8 @@ const section = (() => {
     for (const t of ['pointerup', 'pointercancel']) h.addEventListener(t, () => { d = null; });
   })();
 
-  return { update, gone, rayStart, visibleHits,
+  return { update, gone, rayStart, visibleHits, pickCut, pickForDimension, nearestOn, gap, isOn: () => on,
+    cutBusy: () => measuring() && parts.length > 0 && !(cut && cut.ready),
     // how far the frame and handles reach past the model, for the camera's near/far
     reach: () => (on && handles.visible ? Math.hypot(half[0], half[1]) + P.distanceTo(sceneCenter) + 0.3 * sceneRadius : 0) };
 })();
@@ -4886,6 +5099,7 @@ function showMeshes(meshes, partingLines, keep) {
     mesh.userData.sourceVar = m.source_var || null;
     mesh.userData.isShape = true;
     mesh.userData.isOpenSurface = isOpenSurface;
+    mesh.userData.shapeId = m.shape_id;    // the kernel's shape behind this mesh
     mesh.userData.asmIndex = m.asm_index;
     mesh.userData.asmClash = !!m.asm_clash;
     meshGroup.add(mesh);
@@ -5306,7 +5520,7 @@ function updateMeasurePanel() {
   if (measureMode === 'vertex') {
     measurePanelTitle.textContent = 'Measure: Vertices';
     if (selectedVertices.length === 0) {
-      measurePanelBody.innerHTML = '<span class="hint">Click a vertex on the model.</span>';
+      measurePanelBody.innerHTML = '<span class="hint">Click a vertex on the model' + (section.isOn() ? ', or a dot on the cut' : '') + '.</span>';
     } else if (selectedVertices.length === 1) {
       const v = selectedVertices[0];
       const p = v.point;
@@ -5326,7 +5540,9 @@ function updateMeasurePanel() {
   } else if (measureMode === 'edge') {
     measurePanelTitle.textContent = 'Measure: Edges';
     if (selectedEdges.length === 0) {
-      measurePanelBody.innerHTML = '<span class="hint">Click an edge on the model.</span>';
+      measurePanelBody.innerHTML = '<span class="hint">Click an edge on the model' + (section.isOn() ? ' or of the cut' : '') + '.</span>';
+    } else if (selectedEdges.some((e) => e.item)) {
+      measurePanelBody.innerHTML = cutEdgesText();
     } else if (selectedEdges.length === 1) {
       const len = selectedEdges[0].a.distanceTo(selectedEdges[0].b);
       measurePanelBody.innerHTML =
@@ -5387,6 +5603,34 @@ function selectEdge(a, b) {
   addEdgeHighlight(a, b);
   selectedEdges.push({ a: a.clone(), b: b.clone() });
   updateMeasurePanel();
+}
+
+// An edge of the section view's cut: a line, a circle or arc, or another curve.
+function selectCutEdge(item) {
+  if (selectedEdges.length >= 2) clearMeasureMarkers();
+  measureGroup.add(makeRibbon(item.pts.flatMap((p) => p.toArray()), 0xffb300, 4, 998));
+  selectedEdges.push({ a: item.pts[0].clone(), b: item.pts[item.pts.length - 1].clone(), item });
+  updateMeasurePanel();
+}
+// the panel's text when a picked edge belongs to the cut
+function cutEdgesText() {
+  const items = selectedEdges.map((e) => e.item || { kind: 'line', pts: [e.a, e.b], length: e.a.distanceTo(e.b) });
+  const val = (x, about) => `<span class="val">${about ? '&asymp;' : ''}${fmtNum(x)}</span>`;
+  const out = items.map((it, i) => {
+    const k = items.length > 1 ? ` ${i + 1}` : '';
+    if (it.kind === 'circle' && it.full) return `Circle${k}: &#8960; ${val(2 * it.radius, it.approx)}  R ${val(it.radius, it.approx)}`;
+    if (it.kind === 'circle') return `Arc${k}: R ${val(it.radius, it.approx)}  length ${val(it.length, it.approx)}`;
+    return `${it.kind === 'line' ? 'Edge' : 'Curve'}${k} length: ${val(it.length)}`;
+  });
+  if (items.length < 2) return out[0] + '\n<span class="hint">Click a second edge.</span>';
+  const [a, b] = items;
+  if (a.kind === 'line' && b.kind === 'line') {
+    const dir = (i) => i.pts[i.pts.length - 1].clone().sub(i.pts[0]).normalize();
+    out.push(`Angle between: <span class="val">${fmtNum(THREE.MathUtils.radToDeg(Math.acos(Math.min(1, Math.abs(dir(a).dot(dir(b)))))))}&deg;</span>`);
+  }
+  out.push(`Closest distance: ${val(section.gap(a, b), [a, b].some((i) => i.approx || i.kind === 'curve'))}`);
+  if (a.center && b.center) out.push(`Centre to centre: ${val(a.center.distanceTo(b.center), a.approx || b.approx)}`);
+  return out.join('\n');
 }
 
 // Snaps to the nearest of the hit triangle's 3 vertices, rather than the
@@ -5861,7 +6105,12 @@ function edgeLabel(h) {
 }
 
 function makeEdgeOverlay(mesh, edge, color, widthPx, order) {
-  const c = edgeCurve(mesh, edge);
+  const ov = makeRibbon(edgeCurve(mesh, edge), color, widthPx, order);
+  mesh.add(ov);
+  return ov;
+}
+// a line of constant width on screen through the points c = [x, y, z, x, y, z, ...]
+function makeRibbon(c, color, widthPx, order) {
   const nSeg = c.length / 3 - 1;
   const here = new Float32Array(18 * nSeg), there = new Float32Array(18 * nSeg), side = new Float32Array(6 * nSeg);
   // two triangles per segment; [this end, side], side as seen looking to the other end
@@ -5920,7 +6169,6 @@ function makeEdgeOverlay(mesh, edge, color, widthPx, order) {
     r.getDrawingBufferSize(mat.uniforms.res.value);
     mat.uniforms.w.value = widthPx * r.getPixelRatio();
   };
-  mesh.add(ov);
   return ov;
 }
 
@@ -6113,9 +6361,15 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     ((e.clientX - rect.left) / rect.width) * 2 - 1,
     -((e.clientY - rect.top) / rect.height) * 2 + 1);
   if (measureMode === 'vertex') {
+    if (section.cutBusy()) { measurePanelBody.innerHTML = '<span class="hint">Working out the cut, click again in a moment.</span>'; return; }
+    const c = section.pickCut(ndc);
+    if (c) { selectVertex(c.point, c.label); selectedVertices[selectedVertices.length - 1].cut = true; return; }
     const p = pickVertex(ndc);
     if (p) selectVertex(p.point, p.label, p.debugInfo);
   } else if (measureMode === 'edge') {
+    if (section.cutBusy()) { measurePanelBody.innerHTML = '<span class="hint">Working out the cut, click again in a moment.</span>'; return; }
+    const c = section.pickCut(ndc);
+    if (c) { selectCutEdge(c.item); return; }
     const edge = pickEdge(ndc);
     if (edge) selectEdge(edge.a, edge.b);
   }
@@ -8773,8 +9027,15 @@ async function resolveDim3dEnd(data, clickPoint) {
 //    a leading "≈".
 function dim3dLinearEndpoints(end1, end2) {
   const isFace1 = end1.kind === 'face', isFace2 = end2.kind === 'face';
+  // an edge of the section cut: measure square to it, not to the spot that was clicked
+  if (!isFace1 && end2.cutItem) {
+    return { p1: end1.point, p2: section.nearestOn(end2.cutItem, end1.point, true), approx: !!(end1.approx || end2.cutItem.approx || end2.cutItem.kind === 'curve') };
+  }
+  if (!isFace2 && end1.cutItem) {
+    return { p1: section.nearestOn(end1.cutItem, end2.point, true), p2: end2.point, approx: !!(end2.approx || end1.cutItem.approx || end1.cutItem.kind === 'curve') };
+  }
   if (!isFace1 && !isFace2) {
-    return { p1: end1.point, p2: end2.point, approx: false };
+    return { p1: end1.point, p2: end2.point, approx: !!(end1.approx || end2.approx) };
   }
   if (isFace1 && isFace2) {
     return { p1: end1.point, p2: end2.point, approx: true };
@@ -8922,7 +9183,7 @@ function createDim3dRadiusObject(id, center, radius, dir, selected, end) {
   edgeMarker.renderOrder = 998;
   group.add(edgeMarker);
 
-  const sprite = makeDim3dLabelSprite(`R${fmtNum(radius)} / ⌀${fmtNum(radius * 2)}`, color);
+  const sprite = makeDim3dLabelSprite(`${end && end.approx ? '≈' : ''}R${fmtNum(radius)} / ⌀${fmtNum(radius * 2)}`, color);
   sprite.position.copy(labelPoint);
   group.add(sprite);
 
@@ -9357,24 +9618,33 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
     if (dim3dSelectedId !== null) setDim3dSelected(dim3dSelectedId); // click elsewhere deselects
   }
 
-  const surfacePoint = pickFacePoint(ndc);
+  const onCut = section.pickForDimension(ndc);     // section view: the cut's own corners, edges and circles first
+  if (onCut === 'wait') {
+    dim3dStatus.textContent = 'Working out the cut, click again in a moment.';
+    return;
+  }
+  const surfacePoint = onCut ? onCut.at : pickFacePoint(ndc);
+  if (!surfacePoint && section.isOn()) {
+    dim3dStatus.textContent = 'Nothing to measure there -- click a dot, an edge or a circle of the cut, or the model itself.';
+    return;
+  }
   if (!surfacePoint) {
     dim3dStatus.textContent = 'No surface under the click -- try again, directly on the model.';
     return;
   }
 
   if (dim3dToolMode === 'radius') {
-    const data = await resolveDim3dPick(surfacePoint, 'hole_center');
+    const data = onCut || await resolveDim3dPick(surfacePoint, 'hole_center');
     if (!data) return;
-    const end = await resolveDim3dEnd(data, surfacePoint);
+    const end = onCut ? onCut.end : await resolveDim3dEnd(data, surfacePoint);
     finalizeDim3dRadius(end, surfacePoint);
     return;
   }
 
   if (dim3dToolMode === 'angle') {
-    const data = await resolveDim3dPick(surfacePoint, 'edge');
+    const data = onCut || await resolveDim3dPick(surfacePoint, 'edge');
     if (!data) return;
-    const end = await resolveDim3dEnd(data, surfacePoint);
+    const end = onCut ? onCut.end : await resolveDim3dEnd(data, surfacePoint);
     if (!dim3dPending) {
       startDim3dAnglePending(end);
     } else {
@@ -9386,9 +9656,9 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
   }
 
   // Linear (default) -- respects the Pick selector (no forcedKind).
-  const data = await resolveDim3dPick(surfacePoint);
+  const data = onCut || await resolveDim3dPick(surfacePoint);
   if (!data) return;
-  const end = await resolveDim3dEnd(data, surfacePoint);
+  const end = onCut ? onCut.end : await resolveDim3dEnd(data, surfacePoint);
   if (!dim3dPending) {
     startDim3dPending(end);
   } else {
