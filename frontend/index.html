@@ -1064,6 +1064,24 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
 #view-cube:hover .vc-grip { opacity:.9; }
 .sp-dragging { cursor:grabbing !important; }
 @media (max-width:1560px) { #topbar .g-panels .lbl { display:none; } #topbar .g-panels button { padding:6px; } }
+/* >>> section view */
+#btn-section.active { background:var(--accent) !important; color:var(--on-accent) !important; border-color:var(--accent) !important; }
+#section-panel { position:absolute; top:112px; right:14px; width:252px; background:var(--float-bg); color:var(--text);
+  border:1px solid var(--float-line); border-radius:10px; box-shadow:var(--shadow); backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px); font-size:12px; display:none; overflow:hidden; z-index:6; }
+#section-panel.active { display:block; }
+#section-header { display:flex; align-items:center; justify-content:space-between; padding:6px 10px; font-weight:600;
+  background:var(--float-hdr); border-bottom:1px solid var(--float-line); cursor:grab; touch-action:none; }
+#section-header button { background:transparent; border:1px solid var(--float-line); color:var(--text); border-radius:4px; padding:2px 8px; cursor:pointer; }
+#section-body { padding:8px 10px; display:flex; flex-direction:column; gap:7px; }
+.section-btns { display:flex; gap:5px; }
+.section-btns button { flex:1; padding:4px 0; justify-content:center; text-align:center; background:var(--panel-bg-2); color:var(--text); border:1px solid var(--border); border-radius:5px; cursor:pointer; font-size:12px; }
+.section-btns button.active { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.section-row { display:flex; align-items:center; gap:6px; }
+.section-row span { flex:0 0 76px; white-space:nowrap; }
+.section-row input[type=range] { flex:1; min-width:0; }
+.section-row input[type=text] { width:52px; box-sizing:border-box; padding:2px 4px; text-align:right; background:var(--panel-bg-2); color:var(--text); border:1px solid var(--border); border-radius:4px; font-size:12px; }
+#section-body label { display:flex; align-items:center; gap:6px; cursor:pointer; }
 /* >>> feature tree -- a view/editor over the script's top-level lines (see the feature tree JS) */
 #btn-tree.active { background:var(--accent) !important; color:var(--on-accent) !important; border-color:var(--accent) !important; }
 #ftree-panel { position:absolute; top:12px; left:12px; width:300px; max-height:calc(100% - 140px);
@@ -1212,6 +1230,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <option value="vertex">Measure: Vertices</option>
       <option value="edge">Measure: Edges</option>
     </select>
+      <button id="btn-section" title="Section view: cut the model with a plane to see inside. Pull the plane along X, Y, Z or your own view direction, and tilt it, with the arrows in the 3D view or the sliders. The shape itself is not changed."><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M12 4v16L4 16V8z" fill="currentColor" opacity=".45" stroke="none"/><path d="M12 2v20" stroke-dasharray="3 2"/></svg>Section</button>
       <button id="btn-dim3d" title="Click points directly on the 3D model (vertices, hole/shaft centers, edges, or faces) to place permanent labeled dimension lines, like the Drawing tab's Linear tool but in 3D. Every pick is shown highlighted in yellow -- its real edge/face curve, plus a hole or shaft's own axis -- as soon as it resolves, so it's always clear what a dimension actually attached to. Click a placed dimension (or its row in the panel) to select it and see that highlight again, then Delete or Clear All"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span class="lbl">Dimension</span></button>
       <button id="btn-probe-box" title="Click directly on edges or faces in the 3D view to add their real indices to a list, ready to insert into your script for fillet()/chamfer()/offset()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M8 16l5-5 2 2-5 5H8z"/></svg><span class="lbl">Pick Edges/Faces</span></button>
       <button id="btn-isect" title="Find the intersection line(s) between two solids/surfaces/planes: pick A and B (click them in the 3D view, or type their names), pick the line you want from the list, and it writes the script line for you -- no typing surface_solid_open_intersection()/contiguous_chains() by hand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c5-5 13 5 18 0M3 16c5-5 13 5 18 0"/><circle cx="12" cy="12" r="1.8"/></svg><span class="lbl">Intersection</span></button>
@@ -1277,6 +1296,21 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
         </div>
         <div id="vars-panel-body">
           <div class="hint" id="vars-panel-hint">Check L/P to preview a variable's current value as a line/points in the 3D view. Overwrite/Delete act on its actual in-memory value.</div>
+        </div>
+      </div>
+      <div id="section-panel">
+        <div id="section-header" title="Drag to move this panel"><span>Section</span><button id="section-close" title="Close and show the whole model">&times;</button></div>
+        <div id="section-body">
+        <div class="section-btns">
+          <button data-section="x" title="Cut across X">X</button><button data-section="y" title="Cut across Y">Y</button><button data-section="z" title="Cut across Z">Z</button><button data-section="view" title="Cut square to the direction you are looking in now">View</button>
+        </div>
+        <div class="section-row" title="Where the plane is, in model units. You can also pull the straight arrows in the 3D view."><span id="section-pos-l">X</span><input type="range" id="section-pos" ><input type="text" id="section-pos-n" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="section-row" title="Turn the plane, in degrees. You can also pull the curved arrows in the 3D view (hold Shift for 15 degree steps)."><span id="section-a-l">Tilt</span><input type="range" id="section-a" min="-90" max="90" step="1"><input type="text" id="section-a-n" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="section-row" title="Turn the plane, in degrees. You can also pull the curved arrows in the 3D view (hold Shift for 15 degree steps)."><span id="section-b-l">Tilt</span><input type="range" id="section-b" min="-90" max="90" step="1"><input type="text" id="section-b-n" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="section-btns">
+          <button id="section-flip" title="Show the other half">Flip</button><button id="section-reset" title="Back to the middle, no tilt">Reset</button>
+        </div>
+        <label><input type="checkbox" id="section-handles" checked> Show plane and arrows</label>
         </div>
       </div>
       <div id="ftree-panel">
@@ -2994,8 +3028,9 @@ controls.enableZoom = false;
 // zooming over empty space still dollies toward roughly where you're
 // pointing instead of doing nothing.
 function cursorWorldFocusPoint(raycaster) {
-  const hits = raycaster.intersectObjects(meshGroup.children, false)
-    .filter((h) => !(h.object.userData && h.object.userData.isEdgeOverlay));
+  const { hits, cap } = section.visibleHits(raycaster.intersectObjects(meshGroup.children, false)
+    .filter((h) => !(h.object.userData && h.object.userData.isEdgeOverlay)), raycaster.ray);
+  if (cap) return cap;
   if (hits.length > 0) return hits[0].point.clone();
   const camDir = new THREE.Vector3();
   camera.getWorldDirection(camDir);
@@ -3312,6 +3347,11 @@ function updateClippingPlanes() {
     near = Math.min(near, focusNear);
   }
   let far = Math.max(depthToCenter + sceneRadius * 2, 10);
+  const secReach = section.reach();     // the section frame and its handles stick out of the model
+  if (secReach) {
+    far = Math.max(far, depthToCenter + secReach);
+    if (camera.isPerspectiveCamera) near = Math.min(near, Math.max(depthToCenter - secReach, depthToCenter * 0.01, 1e-4));
+  }
   // keep the whole axis inside the far plane too -- with an empty/small scene sceneRadius is tiny, which used to
   // clip most of the (camera-distance-sized) axis away so it looked like it had disappeared
   if (axesGroup.visible && currentAxesHalf > 0) {
@@ -3326,7 +3366,7 @@ function updateClippingPlanes() {
     } else {
       // orthographic depth is linear, so a negative near is fine and avoids clipping anything
       // within the axis/scene extent, whatever direction the camera orbits to
-      const ext = Math.max(sceneRadius, axH * 1.75) * 1.1;
+      const ext = Math.max(sceneRadius, axH * 1.75, secReach) * 1.1;
       near = Math.min(near, depthToCenter - ext);
       far = Math.max(far, depthToCenter + ext);
     }
@@ -3929,6 +3969,481 @@ function resizeRenderer() {
 window.addEventListener('resize', resizeRenderer);
 resizeRenderer();
 
+// ---------------------------------------------------------------------
+// Section view: a cutting plane through the model, square to X/Y/Z or to
+// the current view, tilted about its two in-plane directions, and pulled
+// by handles in the 3D view or by the panel's sliders. Display only --
+// the shapes are not changed. The cut is done on the GPU (a clipping
+// plane), and the solid's inside is filled by the usual stencil trick:
+// behind a cut, a closed solid shows one more back face than front
+// faces, so counting them per pixel says where the cut face is. That
+// keeps dragging smooth at any model size; only the dark outline of the
+// cut is worked out here, from the triangles the plane crosses.
+// ---------------------------------------------------------------------
+const section = (() => {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const BASES = {
+    x: { n: V(1, 0, 0), u: V(0, 1, 0), v: V(0, 0, 1), names: ['X', 'Y', 'Z'] },
+    y: { n: V(0, 1, 0), u: V(0, 0, 1), v: V(1, 0, 0), names: ['Y', 'Z', 'X'] },
+    z: { n: V(0, 0, 1), u: V(1, 0, 0), v: V(0, 1, 0), names: ['Z', 'X', 'Y'] },
+  };
+  const COLOR = 0xf97316, HOT = 0xfacc15, TILT_MAX = 90;
+  const $ = (id) => document.getElementById(id);
+  let on = false, kind = 'x', base = BASES.x, a = 0, b = 0, hide = 1;   // hide: +1 removes the side the normal points to
+  const P = V(0, 0, 0);                       // point the plane passes through: middle of the frame, centre of the tilts
+  const n = V(1, 0, 0), u = V(0, 1, 0), v = V(0, 0, 1), tu = V(0, 0, 1);   // tu: way the +v edge moves when a grows
+  let half = [1, 1], range = [-1, 1], box = new THREE.Box3(), placed = false;
+  const plane = new THREE.Plane(), planes = [plane];
+  const group = new THREE.Group(); group.visible = false; scene.add(group);
+  const handles = new THREE.Group(); group.add(handles);
+  let parts = [], seen = [], dirty = true;
+  const offset = () => n.dot(P);
+
+  // --- cut faces -----------------------------------------------------
+  const hatch = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = 'rgba(20,24,32,0.5)'; g.lineWidth = 5;
+    for (const s of [-64, 0, 64]) { g.beginPath(); g.moveTo(s - 8, 72); g.lineTo(s + 72, -8); g.stroke(); }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  })();
+  const counter = (side, op) => new THREE.MeshBasicMaterial({
+    side, colorWrite: false, depthWrite: false, depthTest: false, clippingPlanes: planes,
+    stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op,
+  });
+  const backMat = counter(THREE.BackSide, THREE.IncrementWrapStencilOp);
+  const frontMat = counter(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x14161b });
+
+  function dropParts() {
+    for (const p of parts) {
+      for (const o of [p.back, p.front, p.cap, p.line]) if (o) group.remove(o);
+      if (p.cap) { p.cap.geometry.dispose(); p.cap.material.dispose(); }
+      p.line.geometry.dispose();
+    }
+    parts = [];
+  }
+  function makeParts() {
+    dropParts();
+    let i = 0;
+    for (const mesh of meshGroup.children) {
+      if (!mesh.isMesh || mesh.userData.isPartingLine) continue;
+      const p = { mesh, pos: null, line: new THREE.LineSegments(new THREE.BufferGeometry(), lineMat) };
+      p.line.matrixAutoUpdate = false; p.line.frustumCulled = false;
+      group.add(p.line);
+      if (!mesh.userData.isOpenSurface) {     // an open surface has no inside to fill
+        p.back = new THREE.Mesh(mesh.geometry, backMat);
+        p.front = new THREE.Mesh(mesh.geometry, frontMat);
+        for (const o of [p.back, p.front]) { o.matrixAutoUpdate = false; o.frustumCulled = false; }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(8), 2));
+        geo.setIndex([0, 1, 2, 0, 2, 3]);
+        p.cap = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+          map: hatch, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+          stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
+          stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+        }));
+        p.cap.frustumCulled = false;
+        p.cap.onAfterRender = (r) => r.clearStencil();
+        p.slant = i % 2 ? -1 : 1;             // neighbouring parts are hatched the other way
+        p.back.renderOrder = 10 + i; p.front.renderOrder = 10.3 + i; p.cap.renderOrder = 10.6 + i;
+        group.add(p.back, p.front, p.cap);
+        i++;
+      }
+      parts.push(p);
+    }
+  }
+
+  const _m = new THREE.Matrix4(), _pl = new THREE.Plane(), _b = new THREE.Box3();
+  // where the plane crosses the mesh's triangles, as line segments
+  function cutLines(mesh) {
+    const geo = mesh.geometry, pos = geo.getAttribute('position').array, idx = geo.getIndex().array;
+    _pl.copy(plane).applyMatrix4(_m.copy(mesh.matrixWorld).invert());
+    const nx = _pl.normal.x, ny = _pl.normal.y, nz = _pl.normal.z, c = _pl.constant, out = [];
+    const nv = pos.length / 3, side = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) side[i] = nx * pos[3 * i] + ny * pos[3 * i + 1] + nz * pos[3 * i + 2] + c;
+    for (let t = 0; t < idx.length; t += 3) {
+      const i = idx[t], j = idx[t + 1], k = idx[t + 2];
+      const si = side[i] >= 0, sj = side[j] >= 0, sk = side[k] >= 0;
+      if (si === sj && sj === sk) continue;
+      const lone = si === sj ? k : (si === sk ? j : i);
+      for (const o of [i, j, k]) {
+        if (o === lone) continue;
+        const s = side[lone] / (side[lone] - side[o]);
+        for (let q = 0; q < 3; q++) out.push(pos[3 * lone + q] + s * (pos[3 * o + q] - pos[3 * lone + q]));
+      }
+    }
+    return new Float32Array(out);
+  }
+
+  // --- handles: pull arrows at two corners, tilt arrows on the sides --
+  const frameMat = new THREE.LineBasicMaterial({ color: COLOR });
+  const frame = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3)), frameMat);
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({
+    color: COLOR, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+  sheet.matrixAutoUpdate = false;
+  frame.frustumCulled = sheet.frustumCulled = false;
+  frame.renderOrder = sheet.renderOrder = 900;
+  handles.add(frame, sheet);
+  const grips = [];
+  function addGrip(what, sign, pieces, path) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: COLOR, depthTest: false, depthWrite: false, transparent: true });
+    for (const geo of pieces) { const m = new THREE.Mesh(geo, mat); m.renderOrder = 1000; m.frustumCulled = false; g.add(m); }
+    g.matrixAutoUpdate = false;
+    handles.add(g);
+    grips.push({ what, sign, g, mat, path, at: V(0, 0, 0) });
+  }
+  // all in pixels; the group's matrix scales them to the view
+  const cone = (x, y, turn) => new THREE.ConeGeometry(7, 15, 20).rotateZ(turn).translate(x, y, 0);
+  for (const s of [1, -1]) {
+    addGrip('pull', s, [new THREE.CylinderGeometry(2.4, 2.4, 40, 12), cone(0, 27, 0), cone(0, -27, Math.PI)],
+      [-32, -16, 0, 16, 32].map((y) => V(0, y, 0)));
+  }
+  for (const what of ['tiltU', 'tiltV']) for (const s of [1, -1]) {
+    const R = 44, e = 0.5, tip = e + 0.14;
+    addGrip(what, s, [new THREE.TorusGeometry(R, 2, 8, 24, 2 * e).rotateZ(-e).translate(-R, 0, 0),
+      cone(R * Math.cos(tip) - R, R * Math.sin(tip), tip), cone(R * Math.cos(tip) - R, -R * Math.sin(tip), Math.PI - tip)],
+      [-2, -1, 0, 1, 2].map((k) => V(R * Math.cos(k * 0.36) - R, R * Math.sin(k * 0.36), 0)));
+  }
+  const _d = V(0, 0, 0), _z = V(0, 0, 0), _y = V(0, 0, 0);
+  function pxSize(at) {                       // model units per screen pixel at a point
+    const h = Math.max(1, viewerPane.clientHeight);
+    if (camera.isOrthographicCamera) return 2 * orthoHalfHeight / camera.zoom / h;
+    camera.getWorldDirection(_d);
+    return 2 * Math.max(_d.dot(_z.copy(at).sub(camera.position)), 1e-6) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / h;
+  }
+  function placeGrips() {
+    for (const g of grips) {
+      const s = g.sign;
+      if (g.what === 'pull') { g.at.copy(P).addScaledVector(u, s * half[0]).addScaledVector(v, s * half[1]); _z.copy(u); _y.copy(n); }
+      else if (g.what === 'tiltU') { g.at.copy(P).addScaledVector(v, s * half[1]); _z.copy(v).multiplyScalar(s); _y.copy(tu); }
+      else { g.at.copy(P).addScaledVector(u, s * half[0]); _z.copy(u).multiplyScalar(s); _y.copy(n); }
+      const x = _z.clone(), y = _y.clone(), k = pxSize(g.at);
+      g.g.matrix.makeBasis(x, y, x.clone().cross(y)).scale(V(k, k, k)).setPosition(g.at);
+      g.g.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  // --- state to picture ------------------------------------------------
+  function orient() {
+    const rad = THREE.MathUtils.degToRad;
+    v.copy(base.v).applyAxisAngle(base.u, rad(a));
+    tu.copy(base.n).applyAxisAngle(base.u, rad(a));
+    u.copy(base.u).applyAxisAngle(v, rad(b));
+    n.copy(tu).applyAxisAngle(v, rad(b));
+    dirty = true;
+  }
+  function measureModel() {
+    box.makeEmpty();
+    for (const p of parts) { p.mesh.geometry.computeBoundingBox(); box.union(_b.copy(p.mesh.geometry.boundingBox).applyMatrix4(p.mesh.matrixWorld)); }
+  }
+  function extents() {
+    let hu = 0, hv = 0, lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const q = V(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+      const t = n.dot(q); lo = Math.min(lo, t); hi = Math.max(hi, t);
+      q.sub(P); hu = Math.max(hu, Math.abs(u.dot(q))); hv = Math.max(hv, Math.abs(v.dot(q)));
+    }
+    const pad = 0.1 * sceneRadius, least = 0.35 * sceneRadius;
+    half = [Math.max(hu + pad, least), Math.max(hv + pad, least)];
+    range = [lo, hi];
+  }
+  function redraw() {
+    dirty = false;
+    extents();
+    // a hair to the removed side, so a face lying exactly in the plane is kept whole instead of flickering
+    plane.normal.copy(n).multiplyScalar(-hide);
+    plane.constant = hide * offset() + 2e-5 * sceneRadius;
+    const far = 3 * sceneRadius + half[0] + half[1], tile = sceneRadius / 16;
+    const at = P.clone().addScaledVector(n, hide * 2e-5 * sceneRadius);
+    for (const p of parts) {
+      const mesh = p.mesh, geo = mesh.geometry;
+      p.pos = geo.getAttribute('position').array;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const shown = mesh.visible && plane.intersectsBox(_b.copy(geo.boundingBox).applyMatrix4(mesh.matrixWorld));
+      for (const o of [p.back, p.front, p.cap, p.line]) if (o) o.visible = shown;
+      if (!shown) continue;
+      for (const o of [p.back, p.front, p.line]) if (o) { o.matrix.copy(mesh.matrixWorld); o.matrixWorldNeedsUpdate = true; }
+      p.line.geometry.setAttribute('position', new THREE.BufferAttribute(cutLines(mesh), 3));
+      if (!p.cap) continue;
+      const c = p.cap.geometry, xy = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      xy.forEach(([x, y], i) => {
+        const q = at.clone().addScaledVector(u, x * far).addScaledVector(v, y * far);
+        c.attributes.position.setXYZ(i, q.x, q.y, q.z);
+        c.attributes.uv.setXY(i, p.slant * x * far / tile, y * far / tile);
+      });
+      c.attributes.position.needsUpdate = c.attributes.uv.needsUpdate = true;
+      p.cap.material.color.copy(mesh.material.color).lerp(new THREE.Color(0xffffff), 0.18);
+    }
+    const f = frame.geometry.attributes.position;
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y], i) => {
+      const q = P.clone().addScaledVector(u, x * half[0]).addScaledVector(v, y * half[1]);
+      f.setXYZ(i, q.x, q.y, q.z);
+    });
+    f.needsUpdate = true;
+    sheet.matrix.makeBasis(u, v, n).scale(V(half[0], half[1], 1)).setPosition(P);
+    sheet.matrixWorldNeedsUpdate = true;
+    showNumbers();
+  }
+
+  // called before every frame
+  function update() {
+    if (!on) return;
+    const now = meshGroup.children;
+    if (now.length !== seen.length || now.some((c, i) => c !== seen[i])) {     // a new render
+      seen = [...now];
+      makeParts(); measureModel(); dirty = true;
+      if (!box.isEmpty()) {
+        extents();
+        if (!placed) { centre(); pickSide(); }
+        else if (offset() < range[0] || offset() > range[1]) centre();   // another model: the plane would miss it
+      }
+    } else if (parts.some((p) => p.pos !== p.mesh.geometry.getAttribute('position').array)) {   // assembly parts moved
+      measureModel(); dirty = true;
+    }
+    group.visible = !box.isEmpty();
+    if (!group.visible) return;
+    if (dirty) redraw();
+    for (const top of now) top.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.clippingPlanes = planes;
+    });
+    if (handles.visible) placeGrips();
+  }
+
+  // --- what the mouse can reach: nothing that has been cut away --------
+  const gone = (p) => on && plane.distanceToPoint(p) < -1e-4 * sceneRadius;
+  // For a ray: { from, cut } -- skip everything nearer than `from`; `cut` is the distance to the cutting
+  // plane when the ray enters the kept side through it (the cut face can be there), null if it never does.
+  function rayStart(ray) {
+    if (!on) return { from: 0, cut: null };
+    if (plane.distanceToPoint(ray.origin) >= 0) return { from: 0, cut: null };
+    const t = ray.distanceToPlane(plane);
+    return t === null ? { from: Infinity, cut: null } : { from: t, cut: t };
+  }
+  // The hits of a raycast that can still be seen; `cap` is the point on the cut face if that is in front.
+  function visibleHits(hits, ray) {
+    if (!on) return { hits, cap: null };
+    const { cut } = rayStart(ray);
+    if (cut !== null) {
+      const crossed = new Map();
+      for (const h of hits) {
+        if (h.object.isMesh && !h.object.userData.isOpenSurface && !h.object.userData.isPartingLine && h.distance < cut) {
+          crossed.set(h.object, (crossed.get(h.object) || 0) + 1);
+        }
+      }
+      for (const c of crossed.values()) if (c % 2) return { hits: [], cap: ray.at(cut, V(0, 0, 0)) };
+    }
+    return { hits: hits.filter((h) => !gone(h.point)), cap: null };
+  }
+
+  // --- dragging --------------------------------------------------------
+  const ray = new THREE.Raycaster(), el = renderer.domElement;
+  let drag = null, hot = null;
+  const aim = (e) => {
+    const r = el.getBoundingClientRect();
+    ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: 1 - (e.clientY - r.top) / r.height * 2 }, camera);
+    return ray.ray;
+  };
+  function gripAt(e) {
+    if (!on || !group.visible || !handles.visible) return null;
+    const r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const scr = (p) => { const q = p.clone().project(camera); return [(q.x + 1) / 2 * r.width, (1 - q.y) / 2 * r.height, q.z]; };
+    const near = (p, q) => {
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy;
+      const t = l > 1e-9 ? Math.max(0, Math.min(1, ((mx - p[0]) * dx + (my - p[1]) * dy) / l)) : 0;
+      return { d: Math.hypot(p[0] + t * dx - mx, p[1] + t * dy - my), t };
+    };
+    let best = null, bestD = e.pointerType === 'touch' ? 20 : 10;
+    for (const g of grips) {
+      const pts = g.path.map((p) => scr(p.clone().applyMatrix4(g.g.matrix)));
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i][2] > 1) continue;
+        const { d } = near(pts[i - 1], pts[i]);
+        if (d < bestD) { bestD = d; best = g; }
+      }
+    }
+    if (best) return best;
+    // the frame itself can be pulled too, where the model does not hide it
+    const f = frame.geometry.attributes.position, c = [0, 1, 2, 3].map((i) => V(0, 0, 0).fromBufferAttribute(f, i));
+    for (let i = 0; i < 4; i++) {
+      const p = c[i], q = c[(i + 1) % 4], sp = scr(p), sq = scr(q);
+      if (sp[2] > 1 || sq[2] > 1) continue;
+      const { d } = near(sp, sq);
+      if (d > 5) continue;
+      const line = aim(e), on3 = V(0, 0, 0);
+      line.distanceSqToSegment(p, q, undefined, on3);
+      const hit = nearestShapeHit(new THREE.Vector2((mx / r.width) * 2 - 1, 1 - (my / r.height) * 2));
+      if (hit.mesh && hit.dist < on3.distanceTo(line.origin) - 1e-3 * sceneRadius) continue;
+      return { what: 'pull', at: on3, mat: null };
+    }
+    return null;
+  }
+  function paint(g) {
+    for (const k of grips) k.mat.color.setHex(g === k ? HOT : COLOR);
+    frameMat.color.setHex(g && g.what === 'pull' ? HOT : COLOR);
+    el.style.cursor = g ? (drag ? 'grabbing' : 'grab') : '';
+    hot = g;
+  }
+  // how far along the line at + s*dir the mouse points
+  function along(r, at, dir) {
+    const c = dir.dot(r.direction), w = at.clone().sub(r.origin);
+    return Math.abs(c) > 0.985 ? null : (c * r.direction.dot(w) - dir.dot(w)) / (1 - c * c);
+  }
+  function startDrag(e, g) {
+    drag = { g, x: e.clientX, y: e.clientY, id: e.pointerId, P: P.clone(), a, b, at: g.at.clone(), px: pxSize(g.at) };
+    if (g.what === 'pull') drag.dir = n.clone();
+    else {
+      drag.out = g.at.clone().sub(P); drag.r = drag.out.length(); drag.out.normalize();
+      drag.dir = (g.what === 'tiltU' ? tu : n).clone();
+      drag.axis = drag.out.clone().cross(drag.dir).normalize();
+      // +a moves the +v edge forward along the normal, +b moves the +u edge back
+      drag.turn = g.sign * (g.what === 'tiltU' ? 1 : -1);
+    }
+    drag.s0 = reach(e);
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  function reach(e) {                         // distance pulled, or angle turned
+    const r = aim(e);
+    if (drag.axis && Math.abs(drag.axis.dot(r.direction)) > 0.25) {
+      const q = r.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(drag.axis, drag.P), V(0, 0, 0));
+      if (q) { q.sub(drag.P); return Math.atan2(q.dot(drag.dir), q.dot(drag.out)); }
+    }
+    let s = along(r, drag.at, drag.dir);
+    if (s === null) s = (drag.y - e.clientY) * drag.px * (drag.dir.dot(r.direction) < 0 ? 1 : -1);   // looking along it: up = towards you
+    return drag.axis ? Math.atan2(s, drag.r) : s;
+  }
+  const clampTilt = (t) => Math.max(-TILT_MAX, Math.min(TILT_MAX, t));
+  function moveDrag(e) {
+    let s = reach(e) - drag.s0;
+    if (!drag.axis) {
+      const d0 = n.dot(drag.P);
+      s = Math.max(range[0], Math.min(range[1], d0 + s)) - d0;
+      P.copy(drag.P).addScaledVector(n, s);
+      dirty = true;
+      return;
+    }
+    if (s > Math.PI) s -= 2 * Math.PI; else if (s < -Math.PI) s += 2 * Math.PI;
+    const step = e.shiftKey ? 15 : 1;
+    const snap = (t) => clampTilt(Math.round(t / step) * step), deg = THREE.MathUtils.radToDeg(s) * drag.turn;
+    if (drag.g.what === 'tiltU') a = snap(drag.a + deg); else b = snap(drag.b + deg);
+    orient();
+  }
+  // On the pane, before the canvas's own listeners (orbit, picking, hover) see the event.
+  const eat = (e) => { e.stopPropagation(); e.preventDefault(); };
+  viewerPane.addEventListener('pointerdown', (e) => {
+    if (!on || e.target !== el || e.button !== 0 || drag) return;
+    const g = gripAt(e);
+    if (!g) return;
+    eat(e); startDrag(e, g); paint(g);
+    setFaceHover(null, -1); setEdgeHover(null, -1);
+  }, true);
+  viewerPane.addEventListener('pointermove', (e) => {
+    if (!on || e.target !== el) return;
+    if (drag) { if (e.pointerId === drag.id) { eat(e); moveDrag(e); } return; }
+    const g = e.buttons ? null : gripAt(e);
+    if (g || hot) paint(g);
+    if (g) { e.stopPropagation(); setFaceHover(null, -1); setEdgeHover(null, -1); }
+  }, true);
+  for (const t of ['pointerup', 'pointercancel']) viewerPane.addEventListener(t, (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    eat(e); drag = null; paint(null);
+  }, true);
+  for (const t of ['touchstart', 'touchmove', 'mousedown']) viewerPane.addEventListener(t, (e) => {
+    if (drag && e.target === el) eat(e);
+  }, { capture: true, passive: false });
+
+  // --- panel -----------------------------------------------------------
+  const panel = $('section-panel'), btn = $('btn-section');
+  const fmt = (x) => String(+x.toFixed(sceneRadius < 5 ? 3 : 2));
+  function put(id, val, lo, hi) {
+    const s = $(id), t = $(id + '-n');
+    if (lo !== undefined) { s.min = lo; s.max = hi; s.step = (hi - lo) / 1000 || 0.001; }
+    s.value = val;
+    if (document.activeElement !== t) t.value = fmt(val);
+  }
+  function showNumbers() {
+    put('section-pos', offset(), range[0], range[1]);
+    put('section-a', a); put('section-b', b);
+    const plain = !a && !b && kind !== 'view';
+    $('section-pos-l').textContent = plain ? base.names[0] : 'Position';
+    $('section-a-l').textContent = kind === 'view' ? 'Tilt up/down' : 'Tilt about ' + base.names[1];
+    $('section-b-l').textContent = kind === 'view' ? 'Tilt sideways' : 'Tilt about ' + base.names[2];
+    panel.querySelectorAll('[data-section]').forEach((k) => k.classList.toggle('active', k.dataset.section === kind));
+  }
+  function centre() { box.getCenter(P); placed = true; dirty = true; }
+  function pickSide() {                       // remove the half nearer the viewer, so the cut is seen at once
+    camera.getWorldDirection(_d);
+    hide = n.dot(_d) <= 0 ? 1 : -1; dirty = true;
+  }
+  function choose(k) {
+    kind = k;
+    if (k === 'view') {
+      camera.updateMatrixWorld();
+      const x = V(0, 0, 0), y = V(0, 0, 0), z = V(0, 0, 0);
+      camera.matrixWorld.extractBasis(x, y, z);
+      base = { n: z.normalize(), u: x.normalize(), v: y.normalize() };
+    } else base = BASES[k];
+    a = b = 0; orient();
+    if (!box.isEmpty()) centre();
+    pickSide();
+  }
+  function setOn(x) {
+    on = x;
+    panel.classList.toggle('active', on); btn.classList.toggle('active', on);
+    renderer.localClippingEnabled = on;
+    setFaceHover(null, -1); setEdgeHover(null, -1);
+    if (on) { seen = []; placed = false; choose(kind === 'view' ? 'x' : kind); return; }
+    drag = null; paint(null);
+    group.visible = false; dropParts();
+    for (const top of meshGroup.children) top.traverse((o) => {
+      if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.clippingPlanes = null;
+    });
+  }
+  btn.addEventListener('click', () => setOn(!on));
+  $('section-close').addEventListener('click', () => setOn(false));
+  panel.querySelectorAll('[data-section]').forEach((k) => k.addEventListener('click', () => choose(k.dataset.section)));
+  $('section-flip').addEventListener('click', () => { hide = -hide; dirty = true; });
+  $('section-reset').addEventListener('click', () => { a = b = 0; orient(); if (!box.isEmpty()) centre(); });
+  $('section-handles').addEventListener('change', (e) => { handles.visible = e.target.checked; });
+  const setters = {
+    'section-pos': (x) => { P.addScaledVector(n, x - offset()); dirty = true; },
+    'section-a': (x) => { a = clampTilt(x); orient(); },
+    'section-b': (x) => { b = clampTilt(x); orient(); },
+  };
+  for (const id of Object.keys(setters)) {
+    $(id).addEventListener('input', (e) => setters[id](parseFloat(e.target.value)));
+    const t = $(id + '-n'), apply = () => { const x = parseFloat(t.value); if (isFinite(x)) setters[id](x); };
+    t.addEventListener('change', apply);
+    t.addEventListener('blur', () => { if (on) showNumbers(); });
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { apply(); t.blur(); } });
+  }
+  (() => {                                    // move the panel by its header
+    const h = $('section-header'); let d = null;
+    h.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      d = { x: e.clientX - panel.offsetLeft, y: e.clientY - panel.offsetTop }; h.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!d) return;
+      panel.style.left = Math.max(0, Math.min(viewerPane.clientWidth - panel.offsetWidth, e.clientX - d.x)) + 'px';
+      panel.style.top = Math.max(0, Math.min(viewerPane.clientHeight - 30, e.clientY - d.y)) + 'px';
+      panel.style.right = 'auto';
+    });
+    for (const t of ['pointerup', 'pointercancel']) h.addEventListener(t, () => { d = null; });
+  })();
+
+  return { update, gone, rayStart, visibleHits,
+    // how far the frame and handles reach past the model, for the camera's near/far
+    reach: () => (on && handles.visible ? Math.hypot(half[0], half[1]) + P.distanceTo(sceneCenter) + 0.3 * sceneRadius : 0) };
+})();
+
 let drawingTabOpen = false;  // set by openDrawingTab()/closeDrawingTab() further down
 
 function animate() {
@@ -3959,6 +4474,7 @@ function animate() {
   try { updateVarPreviewPointSizes(); } catch (e) { console.error('updateVarPreviewPointSizes failed', e); }
   if (axesGroup.visible) drawAxisGizmo();
   try { window.updateViewCube && window.updateViewCube(); } catch (e) { console.error('updateViewCube failed', e); }
+  try { section.update(); } catch (e) { console.error('section.update failed', e); }
   renderer.render(scene, camera);
 }
 animate();
@@ -4369,6 +4885,7 @@ function showMeshes(meshes, partingLines, keep) {
     // switch which shape (sol1, sol2, ...) you're picking from.
     mesh.userData.sourceVar = m.source_var || null;
     mesh.userData.isShape = true;
+    mesh.userData.isOpenSurface = isOpenSurface;
     mesh.userData.asmIndex = m.asm_index;
     mesh.userData.asmClash = !!m.asm_clash;
     meshGroup.add(mesh);
@@ -4879,7 +5396,7 @@ function selectEdge(a, b) {
 function pickVertex(ndc) {
   raycaster.setFromCamera(ndc, camera);
   const meshes = meshGroup.children.filter((c) => c.isMesh);
-  const hits = raycaster.intersectObjects(meshes, false);
+  const { hits } = section.visibleHits(raycaster.intersectObjects(meshes, false), raycaster.ray);
   if (!hits.length || !hits[0].face) return null;
   const hit = hits[0];
   const posAttr = hit.object.geometry.attributes.position;
@@ -4933,6 +5450,7 @@ function pickEdge(ndc) {
       t = Math.max(0, Math.min(1, t));
       const d = Math.hypot(cx - (sa.x + t * dx), cy - (sa.y + t * dy));
       const z = sa.z + t * (sb.z - sa.z);
+      if (d < PICK_PX && section.gone(pa.copy(A).lerp(B, t))) continue;   // cut away by the section plane
       // closer on screen wins; near-ties go to the one nearer the camera
       if (d < bestD - 1 || (d <= bestD + 1 && best && z < bestZ && d < PICK_PX)) {
         if (!best || d < bestD - 1 || z < bestZ) { best = { obj, A, B }; bestD = Math.min(d, bestD); bestZ = z; }
@@ -5023,7 +5541,7 @@ function attachFaceRuns(mesh, m) {
 // Face number (index in shape.faces()) of triangle `tri`, or -1.
 function faceOfTriangle(mesh, tri) {
   const starts = mesh.userData.faceRunStarts;
-  if (!starts || tri == null) return -1;
+  if (!starts || tri == null || tri < 0) return -1;
   let lo = 0, hi = starts.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
@@ -5272,22 +5790,40 @@ function faceUnderPointer(clientX, clientY) {
   return face >= 0 ? { mesh, face } : null;
 }
 
-// Nearest shape under a point of the view: { mesh, tri, dist }, mesh null if none.
+// > 0 when the direction leaves through the triangle's outer side.
+function triFacing(geo, tri, dir) {
+  const ix = geo.getIndex().array, pos = geo.getAttribute('position').array;
+  const a = 3 * ix[3 * tri], b = 3 * ix[3 * tri + 1], c = 3 * ix[3 * tri + 2];
+  const e1x = pos[b] - pos[a], e1y = pos[b + 1] - pos[a + 1], e1z = pos[b + 2] - pos[a + 2];
+  const e2x = pos[c] - pos[a], e2y = pos[c + 1] - pos[a + 1], e2z = pos[c + 2] - pos[a + 2];
+  return (e1y * e2z - e1z * e2y) * dir.x + (e1z * e2x - e1x * e2z) * dir.y + (e1x * e2y - e1y * e2x) * dir.z;
+}
+
+// Nearest shape under a point of the view: { mesh, tri, dist }, mesh null if none
+// (tri -1: the cut face of a section view).
 function nearestShapeHit(ndc) {
   faceRaycaster.setFromCamera(ndc, camera);
   const ray = faceRaycaster.ray;
+  const { from, cut } = section.rayStart(ray);   // what the section plane removed is not there
+  if (from === Infinity) return { mesh: null, tri: -1, dist: Infinity };
   let mesh = null, tri = -1, bestD = Infinity;
   for (const m of meshGroup.children) {
     if (!m.isMesh || !m.visible || m.userData.isPartingLine) continue;
     const bvh = meshTriBVH(m);
     if (!bvh) continue;
     _bvhInv.copy(m.matrixWorld).invert();
-    _bvhRay.copy(ray).applyMatrix4(_bvhInv);
+    _bvhRay.copy(ray);
+    if (from > 0) _bvhRay.origin.addScaledVector(ray.direction, from);
+    _bvhRay.applyMatrix4(_bvhInv);
     const h = rayBVH(bvh, _bvhRay);
     if (!h) continue;
     _bvhPt.copy(_bvhRay.direction).multiplyScalar(h.t).add(_bvhRay.origin).applyMatrix4(m.matrixWorld);
-    const d = _bvhPt.distanceTo(ray.origin);
-    if (d < bestD) { bestD = d; mesh = m; tri = h.tri; }
+    let d = _bvhPt.distanceTo(ray.origin);
+    // leaving the solid first means the ray came in through its cut face, which belongs to no face of the shape
+    const viaCut = cut !== null && !m.userData.isOpenSurface && triFacing(m.geometry, h.tri, _bvhRay.direction) > 0;
+    if (viaCut) d = cut;
+    else if (section.gone(_bvhPt)) continue;
+    if (d < bestD) { bestD = d; mesh = m; tri = viaCut ? -1 : h.tri; }
   }
   return { mesh, tri, dist: bestD };
 }
@@ -5350,7 +5886,10 @@ function makeEdgeOverlay(mesh, edge, color, widthPx, order) {
     vertexShader: `
       attribute vec3 other; attribute float side;
       uniform vec2 res; uniform float w;
+      #include <clipping_planes_pars_vertex>
       void main() {
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        #include <clipping_planes_vertex>
         vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         vec4 b = projectionMatrix * modelViewMatrix * vec4(other, 1.0);
         const float e = 1e-4;                       // keep both ends in front of the camera
@@ -5364,7 +5903,13 @@ function makeEdgeOverlay(mesh, edge, color, widthPx, order) {
         a.xy += off * 2.0 / res * a.w;
         gl_Position = a;
       }`,
-    fragmentShader: 'uniform vec3 rgb; void main() { gl_FragColor = vec4(rgb, 1.0); }',
+    clipping: true,
+    fragmentShader: `uniform vec3 rgb;
+      #include <clipping_planes_pars_fragment>
+      void main() {
+        #include <clipping_planes_fragment>
+        gl_FragColor = vec4(rgb, 1.0);
+      }`,
     side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
   });
   const ov = new THREE.Mesh(geo, mat);
@@ -5484,10 +6029,13 @@ function edgeUnderPointer(clientX, clientY) {
   // closest on screen first; within a pixel, the one nearer the camera
   found.sort((a, b) => (Math.round(a.d) - Math.round(b.d)) || (a.z - b.z));
   const eps = 0.003 * getModelMaxDim();
-  for (const f of found.slice(0, 12)) {
+  let looked = 0;
+  for (const f of found) {
     const pts = f.mesh.userData.edgeCurves.pts, o = 3 * f.seg;
     _edgePt.set(pts[o] + f.s * (pts[o + 3] - pts[o]), pts[o + 1] + f.s * (pts[o + 4] - pts[o + 1]),
       pts[o + 2] + f.s * (pts[o + 5] - pts[o + 2])).applyMatrix4(f.mesh.matrixWorld);
+    if (section.gone(_edgePt)) continue;
+    if (++looked > 12) break;
     _edgeNdc.copy(_edgePt).project(camera);
     const hit = nearestShapeHit(new THREE.Vector2(_edgeNdc.x, _edgeNdc.y));
     if (!hit.mesh || hit.dist >= _edgePt.distanceTo(faceRaycaster.ray.origin) - eps) return f;
@@ -7222,7 +7770,7 @@ function disableClickPick() {
 function pickFacePoint(ndc) {
   raycaster.setFromCamera(ndc, camera);
   const meshes = meshGroup.children.filter((c) => c.isMesh);
-  const hits = raycaster.intersectObjects(meshes, false);
+  const { hits } = section.visibleHits(raycaster.intersectObjects(meshes, false), raycaster.ray);
   return hits.length ? hits[0].point : null;
 }
 
@@ -7236,7 +7784,7 @@ function pickFacePoint(ndc) {
 function pickFaceHit(ndc) {
   raycaster.setFromCamera(ndc, camera);
   const meshes = meshGroup.children.filter((c) => c.isMesh);
-  const hits = raycaster.intersectObjects(meshes, false);
+  const { hits } = section.visibleHits(raycaster.intersectObjects(meshes, false), raycaster.ray);
   if (!hits.length) return null;
   return { point: hits[0].point, sourceVar: hits[0].object.userData.sourceVar || null };
 }
@@ -7379,7 +7927,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     -((e.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const meshes = meshGroup.children.filter((c) => c.isMesh);
-  const hits = raycaster.intersectObjects(meshes, false);
+  const { hits } = section.visibleHits(raycaster.intersectObjects(meshes, false), raycaster.ray);
   if (!hits.length || !hits[0].face) {
     logLine('Sketch on Face: no face under the click -- try again, directly on the model surface.', 'err');
     return;
@@ -9808,7 +10356,7 @@ async function renderScene(opts) {
       try { window.asmAfterRender && window.asmAfterRender(data, { renderScene, dragMove: asmDragMove, partCentres: asmPartCentres, getCamera: () => camera,
         canMove: asmCanMove, getMoves: asmGetMoves, applyMoves: asmApplyMoves, log: logLine,
         fileName: () => savedPath ? savedPath.split(/[\\/]/).pop().replace(/\.py$/i, '') : 'animation',
-        draw: () => { renderer.render(scene, camera); return renderer.domElement; } }); } catch (e) { console.error('assembly panel', e); }   // assemblies
+        draw: () => { section.update(); renderer.render(scene, camera); return renderer.domElement; } }); } catch (e) { console.error('assembly panel', e); }   // assemblies
       // A fresh render means the Drawing tab's own cached sheet (if any)
       // is now for STALE geometry -- see openDrawingTab()'s own
       // drawingLoaded check further down for why this is the one place
