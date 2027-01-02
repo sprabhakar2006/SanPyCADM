@@ -1140,7 +1140,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
     </div>
     <span class="tb-sep"></span>
     <div class="tb-group g-file">
-      <button id="btn-open" title="Open a previously saved .py script"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Open</span></button>
+      <button id="btn-open" title="Open a saved .py script, or an OpenSCAD .scad file (it is imported as a real solid)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Open</span></button>
       <button id="btn-save" title="Save the current script (Ctrl/Cmd+S)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/></svg><span class="lbl">Save</span></button>
       <button id="btn-save-as" title="Save the current script to a new file">Save As&hellip;</button>
       <div id="export-menu">
@@ -1241,7 +1241,7 @@ body.sp-dragging, body.sp-dragging * { cursor:grabbing !important; user-select:n
       <option value="left">View: Left</option>
       <option value="right">View: Right</option>
     </select>
-      <input id="open-file-input" type="file" accept=".py,.txt" style="display:none">
+      <input id="open-file-input" type="file" accept=".py,.txt,.scad,.csg" style="display:none">
       <input id="csg-res" type="range" min="24" max="120" value="56" step="4"><span id="csg-res-val">56</span>
     </div>
   </div>
@@ -12367,6 +12367,10 @@ btnOpen.addEventListener('click', async () => {
       const result = await window.pywebview.api.open_script();
       if (result && result.error) {
         logLine('Open failed: ' + result.error, 'err');
+      } else if (result && result.imported) {
+        // an OpenSCAD file: a new, unsaved script that imports it
+        logLine('Importing ' + result.imported + ' (OpenSCAD)', 'info');
+        await loadScriptInto(result.code, null);
       } else if (result && result.code !== undefined) {
         await loadScriptInto(result.code, result.path, result.sketch_data);
         logLine('Opened ' + result.path, 'info');
@@ -12386,6 +12390,11 @@ openFileInput.addEventListener('change', () => {
   const file = openFileInput.files[0];
   openFileInput.value = '';
   if (!file) return;
+  if (/\.(scad|csg)$/i.test(file.name)) {
+    // a browser tab never learns where the file is, so the path is left to fill in
+    loadScriptInto('# put the full path of the file here\ns = import_scad("' + file.name + '")\nshow(s)\n', null);
+    return;
+  }
   const reader = new FileReader();
   reader.onload = async () => {
     // No sidecar concept in the plain-browser-tab path (no filesystem
@@ -13028,6 +13037,7 @@ renderScene();
     concave_hull: ['2D tools', '2D concave hull of points', 'wrap outline tight'],
     show: ['Display & export', 'Display shapes in the 3D view', 'display render view'],
     export_step: ['Display & export', 'Export the model as STEP', 'save step cad export'],
+    import_scad: ['Display & export', 'Import an OpenSCAD script as real solids', 'openscad scad polyhedron points load open'],
     import_step: ['Display & export', 'Import a STEP file', 'load open step cad'],
     label_edges: ['Display & export', 'Show edge index numbers in the 3D view', 'edge numbers index pick'],
     label_faces: ['Display & export', 'Show face index numbers in the 3D view', 'face numbers index pick'],

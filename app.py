@@ -360,13 +360,15 @@ class Api:
             chosen = window.create_file_dialog(
                 open_dialog,
                 file_types=(
-                    "SanPyCADM scripts (*.py)",
+                    "SanPyCADM and OpenSCAD scripts (*.py;*.scad;*.csg)",
                     "All files (*.*)",
                 ),
             )
             if not chosen:
                 return {"canceled": True}
             path = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
+            if str(path).lower().endswith((".scad", ".csg")):
+                return {"imported": path, "code": scad_starter_code(path)}
             with open(path, "r", encoding="utf-8") as f:
                 code = f.read()
             result = {"path": path, "code": code}
@@ -387,6 +389,13 @@ class Api:
         except Exception as e:
             traceback.print_exc()
             return {"error": str(e)}
+
+
+def scad_starter_code(path):
+    """The short script that Open writes for an OpenSCAD file."""
+    return ("# OpenSCAD file, as a real solid. Change the file and Render again to update it.\n"
+            f"s = import_scad({str(path).replace(chr(92), '/')!r})\n"
+            "show(s)\n")
 
 
 def _pending_import_from_env():
